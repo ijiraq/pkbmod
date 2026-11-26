@@ -1,5 +1,8 @@
 import gc
 import logging
+from dataclasses import dataclass, field
+from typing import Any
+
 import numpy as np
 from astropy.table import Table, vstack
 from pathlib import Path
@@ -14,6 +17,57 @@ logger = logging.getLogger(__name__)
 
 EXTENSION_WITH_WCS = 1
 VARIANCE_MASK = 'SAT'
+
+
+@dataclass
+class StackResult:
+    """In-memory products from :func:`run` (Butler-puttable)."""
+
+    detections: Table
+    plants: Table
+    detection_matches: Table
+    stamps: np.ndarray
+    var_stamps: np.ndarray
+    params: dict[str, Any] = field(default_factory=dict)
+    detection_frame: dict[str, Any] | None = None
+
+
+def detections_array_to_table(
+    detections: np.ndarray,
+    rates: np.ndarray,
+    det_idx: np.ndarray,
+    detection_frame: dict[str, Any] | None,
+) -> Table:
+    """Build an Astropy table matching ``sns_*_detections.txt`` columns."""
+    rows = {
+        "snr": [],
+        "flux": [],
+        "x": [],
+        "y": [],
+        "x_v": [],
+        "y_v": [],
+        "flux_snr": [],
+        "iv_flux_snr": [],
+        "ra_deg": [],
+        "dec_deg": [],
+    }
+    for i in range(len(det_idx)):
+        ix = int(det_idx[i])
+        rx = rates[round(detections[ix, 2]), 0]
+        ry = rates[round(detections[ix, 2]), 1]
+        x, y = float(detections[ix, 0]), float(detections[ix, 1])
+        ra_deg, dec_deg = detection_xy_to_radec_deg(detection_frame, x, y)
+        rows["snr"].append(float(detections[ix, 5]))
+        rows["flux"].append(float(detections[ix, 4]))
+        rows["x"].append(x)
+        rows["y"].append(y)
+        rows["x_v"].append(float(rx))
+        rows["y_v"].append(float(ry))
+        rows["flux_snr"].append(float(detections[ix, 3]))
+        rows["iv_flux_snr"].append(float(detections[ix, 6]))
+        rows["ra_deg"].append(9999.0 if ra_deg is None else float(ra_deg))
+        rows["dec_deg"].append(9999.0 if dec_deg is None else float(dec_deg))
+    return Table(rows)
 
 def _detection_rates(detections: np.ndarray,
                      rates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -184,15 +238,22 @@ def summarize_plant_matches(plants: Table,
 
 
 def run(stack_inputs: dict, stack_params: dict,
-        results_filename: str, plant_matches_filename: str,
+        results_filename: str | None = None,
+        plant_matches_filename: str | None = None,
         low_mem: bool = False, low_mem_tile_w: int = 256,
-        dtype=np.float32):
+        dtype=np.float32) -> StackResult:
     """Given the data load and stacking parameters run the shift-and-stack
     search.
 
     Args:
         stack_inputs (dict): dictionary of np.arrays for stacking: datas, etc.
-        stack_params (dict): parameters to use for the sns search
+        stack_params (dict): parameters to use the sns search
+        results_filename: optional path for ``sns_*_detections.txt`` (+ stamps)
+        plant_matches_filename: optional path for plant match tables
+
+    Returns:
+        :class:`StackResult` with tables and stamp cubes (also written when
+        filenames are provided).
     """
     # now map to the array variables used in rest of code
     datas = stack_inputs['datas']
@@ -203,7 +264,6 @@ def run(stack_inputs: dict, stack_params: dict,
     im_nums = stack_inputs['im_nums']
     psfs = stack_inputs['psfs']
     plants = stack_inputs['plants']
-    results_filename = results_filename
     bitmask = stack_inputs['bitmask']
     detection_frame = stack_inputs.get('detection_frame')
 
@@ -525,17 +585,18 @@ def run(stack_inputs: dict, stack_params: dict,
         dist_rate_max=dist_rate_max)
 
     logger.info(f"Numer of plants found {(plants['num_match'] > 0).sum()}")
-    plants.write(plant_matches_filename,
-                 format='ascii.commented_header',
-                 overwrite=True)
-    detection_matches_filename = (
-        plant_matches_filename.rsplit('.', 1)[0] + '.detection_matches.txt'
-    )
-    detection_matches.write(detection_matches_filename,
-                            format='ascii.commented_header',
-                            overwrite=True)
-    logger.info("Wrote plant/detection join table to: %s",
-                 detection_matches_filename)
+    if plant_matches_filename:
+        plants.write(plant_matches_filename,
+                     format='ascii.commented_header',
+                     overwrite=True)
+        detection_matches_filename = (
+            plant_matches_filename.rsplit('.', 1)[0] + '.detection_matches.txt'
+        )
+        detection_matches.write(detection_matches_filename,
+                                format='ascii.commented_header',
+                                overwrite=True)
+        logger.info("Wrote plant/detection join table to: %s",
+                     detection_matches_filename)
 
     order = np.argsort(detections[det_idx, 5])[::-1]
     det_idx = det_idx[order]
@@ -570,36 +631,46 @@ def run(stack_inputs: dict, stack_params: dict,
     )
     # #endregion
 
-    if detection_frame is not None:
-        frame_sidecar = results_filename.rsplit('.', 1)[0] + '_detection_frame.json'
-        write_detection_frame_sidecar(frame_sidecar, detection_frame)
+    det_table = detections_array_to_table(
+        detections, rates, det_idx, detection_frame
+    )
 
-    logger.info(f"Saving to: {results_filename}")
-    with open(results_filename, 'w') as han:
-        for i in range(len(det_idx)):
-            ix = det_idx[i]
-            rx = rates[round(detections[ix, 2]), 0]
-            ry = rates[round(detections[ix, 2]), 1]
-            (x, y, flux_snr_val, f, snr, iv_flux_snr) = (detections[ix, 0],
-                                    detections[ix, 1],
-                                    detections[ix, 3],
-                                    detections[ix, 4],
-                                    detections[ix, 5],
-                                    detections[ix, 6])
-            ra_deg, dec_deg = detection_xy_to_radec_deg(detection_frame, float(x), float(y))
-            ra_deg = ra_deg is None and 9999 or ra_deg
-            dec_deg = dec_deg is None and 9999 or dec_deg
-            han.write(
-                f'snr: {snr} flux: {f} x: {x} y: {y} x_v: {rx} y_v: {ry} '
-                f'flux_snr: {flux_snr_val} iv_flux_snr: {iv_flux_snr} '
-                f'ra_deg: {ra_deg} dec_deg: {dec_deg}\n'
-            )
+    if results_filename:
+        if detection_frame is not None:
+            frame_sidecar = results_filename.rsplit('.', 1)[0] + '_detection_frame.json'
+            write_detection_frame_sidecar(frame_sidecar, detection_frame)
 
-    stamps_filename = results_filename.rsplit('.', 1)[0] + '_stamps.npy'
-    logger.info("Writing stamps to: %s. Detections are in order as specified in %s", stamps_filename, results_filename)
-    np.save(stamps_filename, stamps)
-    stamps_filename = results_filename.rsplit('.', 1)[0] + '_var_stamps.npy'
-    logger.info("Writing stamps to: %s. Detections are in order as specified in %s", stamps_filename, results_filename)
-    np.save(stamps_filename, var_stamps)
-    
-    # logger.info("Wrote stamps to: %s", stamps_filename)
+        logger.info(f"Saving to: {results_filename}")
+        with open(results_filename, 'w') as han:
+            for row in det_table:
+                han.write(
+                    f"snr: {row['snr']} flux: {row['flux']} x: {row['x']} y: {row['y']} "
+                    f"x_v: {row['x_v']} y_v: {row['y_v']} "
+                    f"flux_snr: {row['flux_snr']} iv_flux_snr: {row['iv_flux_snr']} "
+                    f"ra_deg: {row['ra_deg']} dec_deg: {row['dec_deg']}\n"
+                )
+
+        stamps_filename = results_filename.rsplit('.', 1)[0] + '_stamps.npy'
+        logger.info(
+            "Writing stamps to: %s. Detections are in order as specified in %s",
+            stamps_filename,
+            results_filename,
+        )
+        np.save(stamps_filename, stamps)
+        stamps_filename = results_filename.rsplit('.', 1)[0] + '_var_stamps.npy'
+        logger.info(
+            "Writing stamps to: %s. Detections are in order as specified in %s",
+            stamps_filename,
+            results_filename,
+        )
+        np.save(stamps_filename, var_stamps)
+
+    return StackResult(
+        detections=det_table,
+        plants=plants,
+        detection_matches=detection_matches,
+        stamps=np.asarray(stamps),
+        var_stamps=np.asarray(var_stamps),
+        params=dict(stack_params),
+        detection_frame=detection_frame,
+    )

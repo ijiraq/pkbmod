@@ -134,6 +134,82 @@ def _motion_coadd_one_cutout_size(
     return stamps_mean.astype(out_dtype, copy=False), stamps_med.astype(out_dtype, copy=False)
 
 
+def detections_table_to_arrays(table) -> dict[str, np.ndarray]:
+    """Convert an Astropy detections table to the arrays used by motion coadds."""
+    if len(table) == 0:
+        empty = np.zeros(0, dtype=np.float64)
+        return {
+            "snr": empty,
+            "flux": empty,
+            "x": empty,
+            "y": empty,
+            "x_v": empty,
+            "y_v": empty,
+        }
+    return {
+        "snr": np.asarray(table["snr"], dtype=np.float64),
+        "flux": np.asarray(table["flux"], dtype=np.float64),
+        "x": np.asarray(table["x"], dtype=np.float64),
+        "y": np.asarray(table["y"], dtype=np.float64),
+        "x_v": np.asarray(table["x_v"], dtype=np.float64),
+        "y_v": np.asarray(table["y_v"], dtype=np.float64),
+    }
+
+
+def compute_motion_stamps(
+    *,
+    dets: dict[str, np.ndarray],
+    datas: np.ndarray,
+    masks: np.ndarray,
+    dmjds: np.ndarray,
+    bitmask: dict[str, int],
+    flag_keys: Sequence[str],
+    cutout_sizes: tuple[int, ...] = (CUTOUT_NARROW, CUTOUT_WIDE),
+) -> dict[str, np.ndarray]:
+    """Build motion-compensated mean/median stamp cubes (no I/O).
+
+    Returns keys ``mean_21``, ``median_21``, ``mean_43``, ``median_43`` (as
+    present for each requested cutout size).
+    """
+    if not isinstance(bitmask, dict):
+        raise TypeError("bitmask must be dict")
+    bad_int = _badflags_bitmask(flag_keys, bitmask)
+    dmjds = np.asarray(dmjds, dtype=np.float64)
+
+    max_d = float(np.max(np.abs(dmjds))) if dmjds.size else 0.0
+    speeds = np.hypot(dets["x_v"], dets["y_v"])
+    max_v = float(np.max(speeds)) if speeds.size else 0.0
+    max_hcos = max(cs // 2 for cs in cutout_sizes)
+    pad = int(np.ceil(max_d * max_v)) + max_hcos + 100
+    pad = max(pad, max_hcos + 50)
+
+    im_data, mask_data = _build_padded_cubes(datas, masks, bad_int, pad)
+    logger.info(
+        "Padded cube shape %s pad=%d max_dmjd=%.4f max_speed=%.4f",
+        im_data.shape,
+        pad,
+        max_d,
+        max_v,
+    )
+
+    out: dict[str, np.ndarray] = {}
+    for cs in cutout_sizes:
+        mean_s, med_s = _motion_coadd_one_cutout_size(
+            dets["x"],
+            dets["y"],
+            dets["x_v"],
+            dets["y_v"],
+            dmjds,
+            im_data,
+            mask_data,
+            pad,
+            cs,
+        )
+        out[f"mean_{cs}"] = mean_s
+        out[f"median_{cs}"] = med_s
+    return out
+
+
 def run_motion_stamps(
     *,
     butler: str,
@@ -153,7 +229,7 @@ def run_motion_stamps(
     data_dtype: np.dtype = np.float32,
     cutout_sizes: tuple[int, ...] = (CUTOUT_NARROW, CUTOUT_WIDE),
 ) -> dict[str, Path]:
-    """Load warps, build motion-compensated stamps, write CFHT-style pickles.
+    """Load warps, build motion-compensated stamps, write ``.npy`` products.
 
     Returns a map label -> path written.
     """
@@ -173,6 +249,7 @@ def run_motion_stamps(
         dataset_type=dataset_type,
         data_dtype=data_dtype,
         psf_dataset_type=psf_dataset_type,
+        with_plants=False,
     )
     dm.mask_variance(variance_trim)
     dm.pack_inputs()
@@ -183,24 +260,14 @@ def run_motion_stamps(
     bitmask = si["bitmask"]
     del dm
 
-    if not isinstance(bitmask, dict):
-        raise TypeError("stack_inputs['bitmask'] must be dict")
-    bad_int = _badflags_bitmask(flag_keys, bitmask)
-
-    max_d = float(np.max(np.abs(dmjds))) if dmjds.size else 0.0
-    speeds = np.hypot(dets["x_v"], dets["y_v"])
-    max_v = float(np.max(speeds)) if speeds.size else 0.0
-    max_hcos = max(cs // 2 for cs in cutout_sizes)
-    pad = int(np.ceil(max_d * max_v)) + max_hcos + 100
-    pad = max(pad, max_hcos + 50)
-
-    im_data, mask_data = _build_padded_cubes(datas, masks, bad_int, pad)
-    logger.info(
-        "Padded cube shape %s pad=%d max_dmjd=%.4f max_speed=%.4f",
-        im_data.shape,
-        pad,
-        max_d,
-        max_v,
+    cubes = compute_motion_stamps(
+        dets=dets,
+        datas=datas,
+        masks=masks,
+        dmjds=dmjds,
+        bitmask=bitmask,
+        flag_keys=flag_keys,
+        cutout_sizes=cutout_sizes,
     )
 
     out_dir = Path(output_dir) if output_dir is not None else detections_path.parent
@@ -208,33 +275,18 @@ def run_motion_stamps(
 
     written: dict[str, Path] = {}
     base = f"stamps_tg_{day_obs}_{band}_{tract}_{patch}"
-
-    for cs in cutout_sizes:
-        mean_s, med_s = _motion_coadd_one_cutout_size(
-            dets["x"],
-            dets["y"],
-            dets["x_v"],
-            dets["y_v"],
-            dmjds,
-            im_data,
-            mask_data,
-            pad,
-            cs,
-        )
-        if cs == CUTOUT_NARROW:
-            mean_path = out_dir / f"{base}_sr.npy"
-            med_path = out_dir / f"{base}_sr_med.npy"
-        else:
-            mean_path = out_dir / f"{base}_w_sr.npy"
-            med_path = out_dir / f"{base}_w_sr_med.npy"
-
-        np.save(mean_path, mean_s)
-        written[f"mean_{cs}"] = mean_path
-        logger.info("Wrote %s", mean_path)
-
-        np.save(med_path, med_s)
-        written[f"median_{cs}"] = med_path
-        logger.info("Wrote %s", med_path)
+    path_map = {
+        f"mean_{CUTOUT_NARROW}": out_dir / f"{base}_sr.npy",
+        f"median_{CUTOUT_NARROW}": out_dir / f"{base}_sr_med.npy",
+        f"mean_{CUTOUT_WIDE}": out_dir / f"{base}_w_sr.npy",
+        f"median_{CUTOUT_WIDE}": out_dir / f"{base}_w_sr_med.npy",
+    }
+    for key, path in path_map.items():
+        if key not in cubes:
+            continue
+        np.save(path, cubes[key])
+        written[key] = path
+        logger.info("Wrote %s", path)
 
     return written
 

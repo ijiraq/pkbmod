@@ -13,6 +13,12 @@ dependencies = [
     "torch",
 ]
 
+[tool.setuptools.packages.find]
+where = ["python", "."]
+include = ["pkbmod*"]
+# Root-level modules (stack.py, butler_data_model.py, ...) remain importable via
+# EUPS PYTHONPATH=${PRODUCT_DIR}; pip editable installs should set PYTHONPATH similarly.
+
 [dependency-groups]
 dev = [
     "pytest>=8.3.3",

@@ -2,8 +2,10 @@
 __pycache__/
 .ipynb_checkpoints/
 *~
-__*
 .venv/
+# Local one-off scripts (not part of the package)
+doit.sh
+make_stamps_CFHT.py
 uv.lock
 build/
 dist/

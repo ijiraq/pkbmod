@@ -1,0 +1,8 @@
+# pkbmod uses built-in Gen3 storage classes:
+#   AstropyTable, NumpyArray, StructuredDataDict
+# No custom StorageClass registration is required for the v1 PipelineTasks.
+#
+# Keep this file as documentation / placeholder if a custom MEF product is
+# added later (see the historical pipetask-branch PkbmodSnsFits type).
+
+storageClasses: {}

@@ -30,7 +30,7 @@ def read_flag_list_from_file(flags_fn) -> [str]:
 
 @dataclass
 class StackParams(object):
-    params_filename: str  # filename to save parameters to
+    params_filename: str = ""  # filename to save parameters to (optional)
     badflags: List[str] = field(default_factory=list)  # bad flags
     dist_lim: float = 5.0  # candidate-line distance in clustering routine
     dist_lim_x: int = 4  # maximum cluster distance in x

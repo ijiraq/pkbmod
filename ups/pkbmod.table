@@ -1,0 +1,15 @@
+# EUPS table for pkbmod (shift-and-stack + motion stamps PipelineTasks).
+# sso_injection_catalog plants need no source_injection; NH env.sh already
+# setups lsst_deep_mop (sso_injection) for the broader session.
+setupRequired(afw)
+setupRequired(base)
+setupRequired(daf_butler)
+setupRequired(geom)
+setupRequired(pex_config)
+setupRequired(pipe_base)
+
+# Root modules (stack.py, butler_data_model.py, ...) then python/pkbmod package.
+envPrepend(PYTHONPATH, ${PRODUCT_DIR})
+envPrepend(PYTHONPATH, ${PRODUCT_DIR}/python)
+envPrepend(PATH, ${PRODUCT_DIR}/bin)
+envSet(PKBMOD_DIR, ${PRODUCT_DIR})

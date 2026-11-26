@@ -27,10 +27,6 @@ _DEFAULT_FLAGKEYS = _PKG_DIR / "data" / "flagkeys_nh.dat"
 logger = logging.getLogger(__name__)
 
 
-def default_fakes_collection(day_obs: int) -> str:
-    return f"fakes/master-fakes/{day_obs}"
-
-
 def resolve_flagkeys_path(flagkeys: str) -> Path:
     """Resolve --flagkeys relative to cwd, then the package directory."""
     path = Path(flagkeys)
@@ -191,9 +187,8 @@ def run_butler_patches_pipeline(args, badflags: list[str], run_dtype: type) -> N
     )
 
     shared_butler = Butler(args.butler, collections=args.collections)
-    fakes_collection = getattr(args, 'fakes_collection', None) or default_fakes_collection(
-        args.day_obs
-    )
+    # None → ButlerDataModel uses science collections for sso_injection_catalog.
+    fakes_collection = getattr(args, "fakes_collection", None)
 
     def submit_if_possible(ex: ThreadPoolExecutor, pending: deque, futures: dict) -> None:
         while pending:
@@ -534,8 +529,11 @@ def main():
     btargs.add_argument('--collections',
                         type=str,
                         help="name of collection/sub-dir with warps to stack")
-    btargs.add_argument('--dataset-type', type=str,
-                        help="dataset type of difference images to stack")
+    btargs.add_argument(
+        '--dataset-type',
+        type=str,
+        help="Any ExposureF dataset type to stack (warps, calexp, …)",
+    )
     btargs.set_defaults(collections="u/NH/coadd",
                         dataset_type="injected_diff_directWarp")
     btargs.add_argument('--band', type=str, help='Band', default='gri')
@@ -546,7 +544,10 @@ def main():
         '--fakes-collection',
         type=str,
         default=None,
-        help='Butler collection for injection_catalog (default: fakes/master-fakes/{day_obs})',
+        help=(
+            'Butler collection(s) for sso_injection_catalog '
+            '(default: same as --collections)'
+        ),
     )
 
     stampsargs = sp.add_parser(
@@ -916,18 +917,15 @@ def main():
         logfilname = f"{output_path}/log.txt"
         configure_cli_logging(args.log_level, logfilname, no_tty=args.no_tty)
         logger.debug("Args: %r", args)
-        args.fakes_collection = (
-            args.fakes_collection
-            or default_fakes_collection(args.day_obs)
-        )
         logger.info(
-            "Butler pipeline: %d patch(es) %s; collections=%s fakes_collection=%s; "
+            "Butler pipeline: %d patch(es) %s; collections=%s "
+            "sso_injection_catalog collections=%s; "
             "max_parallel_loads=%s max_ram_percent=%s "
             "container_ram_gib=%s bytes_per_exposure_mib=%s budget_ema=%s",
             len(args.patches),
             list(args.patches),
             args.collections,
-            args.fakes_collection,
+            args.fakes_collection or args.collections,
             args.max_parallel_loads,
             args.max_ram_percent if psutil else "n/a",
             args.container_ram_gib,

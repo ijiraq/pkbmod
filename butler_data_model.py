@@ -2,11 +2,10 @@
 
 Requires the LSST Science Pipelines in the active Python environment. 
 
-Typical dataset types for warped difference images include
-``injected_diff_directWarp``. PSFs come from ``injected_calexp`` (see
-``psf_dataset_type``): a good pixel near the warp center is converted to
-RA/Dec, then the per-visit calexp whose detector footprint contains that sky
-position is selected to provide the PSF.
+``dataset_type`` may be any Butler ``ExposureF`` product (default
+``injected_diff_directWarp``). PSFs come from ``psf_dataset_type`` when
+available, otherwise from the science Exposure via ``getPsf()``. Plants are
+loaded from visit-level ``sso_injection_catalog`` rows (already at visit epoch).
 """
 from astropy.table import Table
 from lsst.afw.image import ImageOrigin
@@ -192,27 +191,28 @@ class ButlerDataModel:
         instrument: str = 'HSC',
         data_dtype: np.dtype = np.float32,
         psf_dataset_type: str = "injected_calexp",
-        injection_catalog_dataset_type: str = "injection_catalog",
+        injection_catalog_dataset_type: str = "sso_injection_catalog",
         injection_catalog_collections: str | Sequence[str] | None = None,
         with_plants: bool = True,
     ) -> None:
         """
         Args:
             butler: An open ``lsst.daf.butler.Butler`` instance.
-            collections: Collection(s) for warps, PSFs, and stacking.
-            injection_catalog_collections: Collection(s) for ``injection_catalog``
-                truth tables (per-night fakes; default
-                ``fakes/master-fakes/{day_obs}`` when None).
-            dataset_type: Butler dataset type string (e.g. injected diff warps).
-            where: Optional ``registry.queryDatasets`` WHERE string. 
-            plants: Injection/plant table; if None, :func:`minimal_plants_table` is used.
+            collections: Collection(s) for science Exposures, PSFs, and stacking.
+            injection_catalog_collections: Collection(s) for ``sso_injection_catalog``
+                (default: same as ``collections`` when None).
+            dataset_type: Any Butler ``ExposureF`` dataset type (default NH
+                diff warps; override for ``injected_directWarp``, ``calexp``, …).
             data_dtype: Array dtype for science data and PSFs.
-            psf_dataset_type: Calexp dataset used for PSF. The detector is chosen by
-                mapping a warp pixel (good and near the warp center) to RA/Dec and
-                selecting the calexp whose footprint contains that sky position.
+            psf_dataset_type: Optional calexp-like dataset for PSF kernels. If
+                lookup fails, PSF is taken from the science Exposure via
+                ``getPsf()``.
         """
         self._refs = None
-        self.butler = Butler(butler, collections=collections)
+        if isinstance(butler, Butler):
+            self.butler = butler
+        else:
+            self.butler = Butler(butler, collections=collections)
         self.collections = collections
         self.dataset_type = dataset_type
         self.skymap = skymap
@@ -224,13 +224,20 @@ class ButlerDataModel:
         self.data_dtype = np.dtype(data_dtype)
         self.psf_dataset_type = psf_dataset_type
         self.injection_catalog_dataset_type = injection_catalog_dataset_type
-        if injection_catalog_collections is None:
-            injection_catalog_collections = f"fakes/master-fakes/{day_obs}"
-        self.injection_catalog_collections = injection_catalog_collections
+        # Default: plants live in the same collections as the science inputs.
+        self.injection_catalog_collections = (
+            collections if injection_catalog_collections is None
+            else injection_catalog_collections
+        )
         self._with_plants = with_plants
         self._stack_inputs: dict | None = None
         self._bitmask: dict | None = None
         self._plants: Table | None = None
+
+    def set_warp_refs(self, refs: Sequence) -> None:
+        """Use graph-resolved warp refs instead of ``query_datasets``."""
+        self._refs = sorted(list(refs), key=lambda r: int(r.dataId["visit"]))
+        self._stack_inputs = None
 
     @staticmethod
     def minimal_plants_table() -> Table:
@@ -305,35 +312,53 @@ class ButlerDataModel:
             raise ValueError(f"No datasets of type {self.dataset_type} for collections={self.collections} where={where}")
         return refs
 
-    def _get_psf_at_sky(self, dataId: dict, instrument: str, point: SpherePoint):
-        dec = point.getDec().asDegrees()
-        ra = point.getRa().asDegrees()
-        where=f"instrument='{instrument}' AND visit_detector_region.region OVERLAPS POINT({ra}, {dec})"
-        dataset_ref = self.butler.query_datasets(self.psf_dataset_type, 
-                                            collections=self.collections,
-                                            data_id=dataId,
-                                            where=where)
-        injected_calexp = self.butler.get(dataset_ref[0])
-        wcs = injected_calexp.getWcs()
+    def _psf_from_exposure(self, exposure, point: SpherePoint):
+        """Evaluate PSF kernel + FWHM at ``point`` on ``exposure``."""
+        wcs = exposure.getWcs()
         p = wcs.skyToPixel(point)
-        psf = injected_calexp.getPsf()
-        fwhm = psf.computeShape(p).getDeterminantRadius()*installGaussianPsf.FwhmPerSigma
+        psf = exposure.getPsf()
+        fwhm = psf.computeShape(p).getDeterminantRadius() * installGaussianPsf.FwhmPerSigma
         kernel = psf.computeKernelImage(p).array
         return kernel, fwhm
 
+    def _get_psf_at_sky(self, dataId: dict, instrument: str, point: SpherePoint, exposure=None):
+        """PSF from ``psf_dataset_type`` if available, else from science ``exposure``."""
+        if (
+            self.psf_dataset_type
+            and self.psf_dataset_type != self.dataset_type
+        ):
+            try:
+                dec = point.getDec().asDegrees()
+                ra = point.getRa().asDegrees()
+                where = (
+                    f"instrument='{instrument}' AND "
+                    f"visit_detector_region.region OVERLAPS POINT({ra}, {dec})"
+                )
+                dataset_ref = self.butler.query_datasets(
+                    self.psf_dataset_type,
+                    collections=self.collections,
+                    data_id=dataId,
+                    where=where,
+                )
+                if dataset_ref:
+                    return self._psf_from_exposure(self.butler.get(dataset_ref[0]), point)
+            except Exception as exc:
+                logger.debug(
+                    "PSF lookup via %s failed (%s); falling back to science Exposure",
+                    self.psf_dataset_type,
+                    exc,
+                )
+        if exposure is None:
+            raise RuntimeError(
+                "No PSF source: psf_dataset_type lookup failed and no science Exposure given"
+            )
+        return self._psf_from_exposure(exposure, point)
+
     def _get_injected_source_catalog(self):
-        """Load and merge injected-source catalogs from the Butler.
+        """Load ``sso_injection_catalog`` for the reference visit into plant columns.
 
-        Dataset type ``injection_catalog`` holds orbital-element tables that are
-        propagated to the first and last warp in ``self.refs`` via
-        :func:`lsst.source.injection.utils.sso.propagate_injection_catalog`.
-        ``rate_x`` and ``rate_y`` are derived from pixel motion between those
-        visits in **pixels per day**, matching the shift-and-stack convention
-        (``dmjds`` in days × rate in pixels/day).
-
-        Returns:
-            astropy.table.Table: ``plant_id``, ``ra``, ``dec``, ``x0``, ``y0``,
-            ``rate_x``, ``rate_y``, ``mag`` (``ra``/``dec`` from the initial epoch).
+        Catalog rows are already at the visit epoch; rates are converted from
+        ``dra``/``ddec`` (arcsec/h) to pixels/day on the reference Exposure WCS.
         """
         return get_injected_source_catalog(
             day_obs=self.day_obs,
@@ -382,7 +407,9 @@ class ButlerDataModel:
             logger.debug(
                 f"Warp sky location for PSF lookup: {point}"
             )
-            psf_arr, fwhm = self._get_psf_at_sky(ref.dataId, instrument, point)
+            psf_arr, fwhm = self._get_psf_at_sky(
+                ref.dataId, instrument, point, exposure=exposure
+            )
             mjd_mid = _visit_mjd_mid(exposure, DateTime)
             # first exposure mjd is the reference mjd
             if mjd0 is None:
