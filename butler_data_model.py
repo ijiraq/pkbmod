@@ -194,6 +194,7 @@ class ButlerDataModel:
         psf_dataset_type: str = "injected_calexp",
         injection_catalog_dataset_type: str = "injection_catalog",
         injection_catalog_collections: str | Sequence[str] | None = None,
+        with_plants: bool = True,
     ) -> None:
         """
         Args:
@@ -226,9 +227,27 @@ class ButlerDataModel:
         if injection_catalog_collections is None:
             injection_catalog_collections = f"fakes/master-fakes/{day_obs}"
         self.injection_catalog_collections = injection_catalog_collections
+        self._with_plants = with_plants
         self._stack_inputs: dict | None = None
         self._bitmask: dict | None = None
         self._plants: Table | None = None
+
+    @staticmethod
+    def minimal_plants_table() -> Table:
+        """Empty plant table compatible with injection column layout."""
+        return Table(
+            names=[
+                "plant_id",
+                "ra",
+                "dec",
+                "x0",
+                "y0",
+                "rate_x",
+                "rate_y",
+                "mag",
+            ],
+            dtype=["i4", "f8", "f8", "f8", "f8", "f8", "f8", "f8"],
+        )
 
     @property
     def plants(self) -> Table:
@@ -240,7 +259,10 @@ class ButlerDataModel:
         and :func:`sns_data_nh.get_shift_rates`.
         """
         if self._plants is None:
-            self._plants = self._get_injected_source_catalog()
+            if self._with_plants:
+                self._plants = self._get_injected_source_catalog()
+            else:
+                self._plants = self.minimal_plants_table()
         return self._plants
 
     @property
@@ -335,6 +357,7 @@ class ButlerDataModel:
         variances: list[np.ndarray] = []
         psfs: list[np.ndarray] = []
         dmjds: list[float] = []
+        mjds: list[float] = []
         fwhms: list[float] = []
         im_nums: list[int] = []
 
@@ -371,6 +394,7 @@ class ButlerDataModel:
             variances.append(variance)
             psfs.append(psf_arr)
             dmjds.append(float(dmjd))
+            mjds.append(float(mjd_mid))
             fwhms.append(fwhm)
             im_nums.append(visit)
 
@@ -380,6 +404,7 @@ class ButlerDataModel:
             "variances": variances,
             "psfs": psfs,
             "dmjds": dmjds,
+            "mjds": mjds,
             "fwhms": fwhms,
             "im_nums": im_nums,
             "plants": self.plants,
@@ -419,6 +444,7 @@ class ButlerDataModel:
             "masks",
             "variances",
             "dmjds",
+            "mjds",
             "psfs",
             "fwhms",
             "im_nums",
@@ -457,7 +483,7 @@ class ButlerDataModel:
             # this triggers _load_from_butler() if not already loaded
             _ = self.stack_inputs
         assert self._stack_inputs is not None
-        for key in ["datas", "variances", "psfs", "dmjds", "fwhms"]:
+        for key in ["datas", "variances", "psfs", "dmjds", "mjds", "fwhms"]:
             self._stack_inputs[key] = np.array(
                 self._stack_inputs[key], dtype=self.data_dtype
             )

@@ -324,6 +324,10 @@ def run(stack_inputs: dict, stack_params: dict,
             kernel[:, :, ir, :, :]*kernel[:, :, ir, :, :],
             padding='same')
 
+        # multiple by the mask to remove masked pixels from detection
+        datas[0, 0, ir] *= np_masks[0, 0, ir]
+        inv_variances[0, 0, ir] *= np_masks[0, 0, ir]
+
     if n_keep > len(rates):
         logger.warning((f"Number of stack rate: {len(rates)}"
                       f"is smaller than request n_keep {n_keep}. "

@@ -5,3 +5,10 @@ __pycache__/
 __*
 .venv/
 uv.lock
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.cursor/
+*.fits
+*.log

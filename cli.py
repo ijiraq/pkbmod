@@ -607,6 +607,112 @@ def main():
         help='Only write 21x21 cutouts (omit 43x43 wide stamps)',
     )
 
+    orbargs = sp.add_parser(
+        'orbit-stamps-butler',
+        help=(
+            "Build ellipse-sized orbit-guided ExposureF stamps from Butler warps "
+            "(multi-patch footprint from ephemeris + 2σ error envelope)."
+        ),
+        formatter_class=ArgumentDefaultsHelpFormatter,
+    )
+    orbargs.add_argument('butler', help='LSST Butler repository path')
+    orbargs.add_argument('day_obs', type=int, help='day_obs')
+    orbargs.add_argument('skymap', type=str, help='skymap name')
+    orbargs.add_argument('tract', type=int, help='Tract')
+    orbargs.add_argument('patch', type=int, help='Seed patch id (visit list taken from here)')
+    orbargs.add_argument(
+        'orbit_file',
+        type=str,
+        help='Astrometry file for BKOrbit (passed as ast_filename=...)',
+    )
+    orbargs.add_argument('--collections', type=str, default='u/NH/coadd')
+    orbargs.add_argument(
+        '--dataset-type',
+        type=str,
+        default='injected_diff_directWarp',
+    )
+    orbargs.add_argument('--band', type=str, default='gri')
+    orbargs.add_argument('--instrument', type=str, default='HSC')
+    orbargs.add_argument(
+        '--abg-file',
+        type=str,
+        default=None,
+        help='Optional precomputed BKOrbit .abg file path',
+    )
+    orbargs.add_argument(
+        '--obs-code',
+        type=int,
+        default=568,
+        help='MPC observatory code for BKOrbit.predict (topocentric)',
+    )
+    orbargs.add_argument(
+        '--output-dir',
+        type=str,
+        default=None,
+        help=(
+            'Directory for ExposureF stamp FITS and sidecar meta.json '
+            '(default: {butler}/{collections}/pkbmod/{day_obs}/{tract}/{patch}/)'
+        ),
+    )
+    orbargs.add_argument(
+        '--variance-trim',
+        type=float,
+        default=None,
+        help=(
+            'Override variance trim applied to seed patch ref list '
+            '(default from params.json in output dir else 1.3)'
+        ),
+    )
+    orbargs.add_argument(
+        '--mask-planes',
+        type=str,
+        default=None,
+        dest='orbit_mask_planes',
+        metavar='PLANES',
+        help='Comma-separated mask planes (override params.json / --flagkeys)',
+    )
+    orbargs.add_argument(
+        '--margin-arcsec',
+        type=float,
+        default=None,
+        help=(
+            'Extra arcsec padded onto footprint bbox after union of track+2σ ellipse '
+            '(default: nominal FWHM × estimated pixel scale from seed WCS)'
+        ),
+    )
+    orbargs.add_argument(
+        '--fwhm-nominal-arcsec',
+        type=float,
+        default=1.5,
+        help=(
+            'If --margin-arcsec not set: margin_arcsec = this × pixel scale arcsec '
+            'from seed warp WCS'
+        ),
+    )
+
+    orbargs.add_argument(
+        '--butler-output-run',
+        type=str,
+        default=None,
+        metavar='RUN',
+        help=(
+            'If set, Butler.put mean/median Exposure stamps into this RUN (default DatasetTypes '
+            'pkbmod_orbitStamp_mean / pkbmod_orbitStamp_median; dimensions mirror --dataset-type).'
+        ),
+    )
+    orbargs.add_argument(
+        '--orbit-stamp-mean-dataset-type',
+        type=str,
+        default=None,
+        help='Mean-stamp Butler DatasetType override (default: pkbmod_orbitStamp_mean)',
+    )
+    orbargs.add_argument(
+        '--orbit-stamp-median-dataset-type',
+        type=str,
+        default=None,
+        help='Median-stamp Butler DatasetType override (default: pkbmod_orbitStamp_median)',
+    )
+
     args = parser.parse_args()
 
     # what level of floating point to use (float16 to lower memory footprint)
@@ -734,6 +840,66 @@ def main():
         )
         return
 
+    if args.mode == 'orbit-stamps-butler':
+        from motion_stamps_butler import resolve_variance_trim_and_badflags
+        from orbit_stamps_butler import run_orbit_stamps_butler
+
+        output_path = "/".join(
+            [
+                args.butler,
+                args.collections,
+                APP_NAME,
+                str(args.day_obs),
+                str(args.tract),
+                str(args.patch),
+            ]
+        )
+        os.makedirs(output_path, exist_ok=True)
+        logfilname = f"{output_path}/log.txt"
+        configure_cli_logging(args.log_level, logfilname, no_tty=args.no_tty)
+        logger.debug("orbit-stamps-butler args: %r", args)
+
+        if os.access(args.flagkeys, os.R_OK):
+            default_bf = read_flag_list_from_file(args.flagkeys)
+        else:
+            default_bf = args.flagkeys.split(",")
+        params_path = Path(output_path) / "params.json"
+        bf_override = (
+            args.orbit_mask_planes.split(",")
+            if getattr(args, "orbit_mask_planes", None)
+            else None
+        )
+        var_trim, badf = resolve_variance_trim_and_badflags(
+            params_path=params_path,
+            variance_trim_cli=args.variance_trim,
+            badflags_cli=bf_override,
+            default_badflags=default_bf,
+        )
+        run_orbit_stamps_butler(
+            butler=args.butler,
+            collections=args.collections,
+            orbit_ast_path=args.orbit_file,
+            day_obs=args.day_obs,
+            skymap=args.skymap,
+            tract=args.tract,
+            seed_patch=args.patch,
+            band=args.band,
+            dataset_type=args.dataset_type,
+            instrument=args.instrument,
+            output_dir=args.output_dir,
+            flag_keys=badf,
+            variance_trim=var_trim,
+            data_dtype=run_dtype,
+            obs_code=args.obs_code,
+            abg_path=args.abg_file,
+            margin_arcsec=args.margin_arcsec,
+            fwhm_arcsec_nominal=args.fwhm_nominal_arcsec,
+            output_run=args.butler_output_run,
+            orbit_stamp_mean_dataset_type=args.orbit_stamp_mean_dataset_type,
+            orbit_stamp_median_dataset_type=args.orbit_stamp_median_dataset_type,
+        )
+        return
+
     if args.mode == 'butler':
         # Log to first patch output dir (each patch also logs via root logger 
         # to same file if same handler — we reconfigure once)
@@ -772,7 +938,7 @@ def main():
         run_butler_patches_pipeline(args, badflags, run_dtype)
         return
 
-    parser.error("Choose a mode: filesystem, butler, or stamps-butler")
+    parser.error("Choose a mode: filesystem, butler, stamps-butler, or orbit-stamps-butler")
 
 
 if __name__ == '__main__':

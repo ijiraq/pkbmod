@@ -16,6 +16,9 @@ import logging
 from pathlib import Path
 from typing import Any, Mapping
 
+import numpy as np
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +40,37 @@ def detection_xy_to_radec_deg(
         sky = aw.pixel_to_world(float(x), float(y))
         return float(sky.ra.deg), float(sky.dec.deg)
     return None, None
+
+
+def radec_deg_to_detection_xy(
+    frame: Mapping[str, Any] | None,
+    ra_deg: float | np.ndarray,
+    dec_deg: float | np.ndarray,
+) -> tuple[float | np.ndarray | None, float | np.ndarray | None]:
+    """Inverse of :func:`detection_xy_to_radec_deg` for local warp pixel indices."""
+    if frame is None:
+        return None, None
+    ox, oy = frame["parent_origin_xy"]
+    ra = np.atleast_1d(np.asarray(ra_deg, dtype=np.float64))
+    dec = np.atleast_1d(np.asarray(dec_deg, dtype=np.float64))
+
+    lsst = frame.get("lsst_sky_wcs")
+    if lsst is not None:
+        px_lsst, py_lsst = lsst.skyToPixelArray(ra.tolist(), dec.tolist(), degrees=True)
+        xp = np.asarray(px_lsst, dtype=np.float64) - float(ox)
+        yp = np.asarray(py_lsst, dtype=np.float64) - float(oy)
+    else:
+        aw = frame.get("wcs_astropy")
+        if aw is None:
+            return None, None
+        sc = SkyCoord(ra * u.degree, dec * u.degree, frame="icrs")
+        from astropy.wcs.utils import skycoord_to_pixel
+
+        xp, yp = skycoord_to_pixel(sc, aw)
+    scalar_in = np.ndim(ra_deg) == 0 and np.ndim(dec_deg) == 0
+    if scalar_in:
+        return float(np.asarray(xp).ravel()[0]), float(np.asarray(yp).ravel()[0])
+    return np.asarray(xp, dtype=np.float64), np.asarray(yp, dtype=np.float64)
 
 
 def write_detection_frame_sidecar(path: str | Path, frame: Mapping[str, Any]) -> None:

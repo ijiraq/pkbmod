@@ -143,7 +143,7 @@ class ExtractedDataModel(object):
         """convert list of arrays in stack_inputs into 3d arrays
 
         """
-        for key in ['datas', 'variances', 'psfs', 'dmjds', 'fwhms']:
+        for key in ['datas', 'variances', 'psfs', 'dmjds', 'mjds', 'fwhms']:
             self.stack_inputs[key] = np.array(self.stack_inputs[key],
                                               dtype=self.data_dtype)
         self.stack_inputs['masks'] = np.array(self.stack_inputs['masks'],
@@ -167,7 +167,7 @@ class ExtractedDataModel(object):
         MASK_EXTNO = 2
         VARIANCE_EXTNO = 3
         datas, masks, variances = [], [], []
-        dmjds, psfs, fwhms, im_nums = [], [], [], []
+        dmjds, mjds, psfs, fwhms, im_nums = [], [], [], [], []
         logger.debug("Creating numpy data lists to pack data onto GPU with.")
         for im_num in self.warps:
             hdul = self.warps[im_num]
@@ -177,6 +177,7 @@ class ExtractedDataModel(object):
             variances.append(np.asarray(hdul[VARIANCE_EXTNO].data,
                                         dtype=self.data_dtype))
             dmjds.append(self.properties[im_num]['dmjd'])
+            mjds.append(self.properties[im_num]['mjd'])
             fwhms.append(self.properties[im_num]['fwhm'])
             psf_data = np.asarray(self.psfs[im_num][PSF_DATA_EXTNO].data,
                                   dtype=self.data_dtype)
@@ -190,6 +191,7 @@ class ExtractedDataModel(object):
             'masks': masks,
             'variances': variances,
             'dmjds': dmjds,
+            'mjds': mjds,
             'psfs': psfs,
             'fwhms': fwhms,
             'im_nums': im_nums,
@@ -266,7 +268,12 @@ class ExtractedDataModel(object):
         for visit in set(table['visit']):
             w = table['visit'] == visit
             row = table[w][0]
-            properties[visit] = row['dmjd', 'fwhm']
+            mjd_mid = float(row['mjd'] + row['exposure_time'] * 0.5 / 86400.0)
+            properties[int(visit)] = {
+                'dmjd': float(row['dmjd']),
+                'mjd': mjd_mid,
+                'fwhm': float(row['fwhm']),
+            }
         logger.debug(f"Loaded {len(properties)} property records")
         self._properties = properties
         return self._properties
