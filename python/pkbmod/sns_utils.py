@@ -1,11 +1,9 @@
 import gc
 import logging
 import time
-from pathlib import Path
 
 import numpy as np
 import torch
-from astropy.io import fits
 from scipy import ndimage
 
 from .sns_data import get_device
@@ -14,9 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 def dilate_sat_bitmask(masks: np.ndarray, sat_bit: np.uint32, n_pixels: int) -> None:
-    """In-place: OR ``sat_bit`` onto pixels within ``n_pixels`` of any SAT pixel.
+    """In-place: OR ``sat_bit`` onto pixels within ``n_pixels`` of a SAT pixel.
 
-    Uses square/Chebyshev dilation (same kernel size as :func:`dilate_sat_mask`).
+    Uses square/Chebyshev dilation (same kernel size as
+    :func:`dilate_sat_mask`).
     Accepts mask cubes shaped ``(n_im, H, W)`` or ``(1, 1, n_im, H, W)``.
     """
     if n_pixels <= 0:
@@ -46,24 +45,25 @@ def dilate_sat_mask(mask, bitmask=2**1, n_pixels=2):
 
     Args:
         cutout_image: The LSST Exposure or MaskedImage object.
-        n_pixels (int): The number of pixels to grow the mask in all directions.
+        n_pixels (int): The number of pixels to grow the mask in all
+            directions.
     """
     bitmask = torch.tensor(bitmask, dtype=mask.dtype, device=mask.device)
     mask = (mask & bitmask) > 0
-    
+
     # 2. Reshape for PyTorch pooling: (Batch=1, Channel=1, Height, Width)
     mask_4d = mask.unsqueeze(0).unsqueeze(0).float()
-    
+
     # 3. Calculate kernel properties dynamically
     k_size = 2 * n_pixels + 1
     pad = n_pixels
-    
+
     # 4. Run MaxPool to perform exact mathematical dilation
     dilated_4d = torch.functional.max_pool2d(mask_4d, kernel_size=k_size, stride=1, padding=pad)
-    
+
     # 5. Squeeze back down to a 2D boolean tensor (1700x1700)
     final_mask = dilated_4d.squeeze() > 0
-    
+
     return final_mask
 
 
@@ -80,9 +80,7 @@ def _flux_snr_from_moments(sum_flux, sum_flux_sq, n_im, work_dtype):
     mean_sq = sum_flux_sq / n
     var = torch.clamp(mean_sq - alpha * alpha, min=0.0)
     flux_std = torch.sqrt(var)
-    sqrt_n = torch.sqrt(
-        torch.tensor(n, device=sum_flux.device, dtype=torch.float32)
-    )
+    sqrt_n = torch.sqrt(torch.tensor(n, device=sum_flux.device, dtype=torch.float32))
     flux_snr = torch.where(
         flux_std > 0,
         (alpha / flux_std) * sqrt_n,
@@ -98,9 +96,7 @@ def _flux_snr_from_inv_var(alpha, sum_inv_phi, n_im, work_dtype):
     """
     n = float(n_im)
     sqrt_sum_inv = torch.sqrt(torch.clamp(sum_inv_phi, min=0.0))
-    sqrt_n = torch.sqrt(
-        torch.tensor(n, device=alpha.device, dtype=torch.float32)
-    )
+    sqrt_n = torch.sqrt(torch.tensor(n, device=alpha.device, dtype=torch.float32))
     iv_flux_snr = torch.where(
         sqrt_sum_inv > 0,
         alpha * sqrt_n / sqrt_sum_inv,
@@ -132,12 +128,8 @@ def recompute_pixel_statistics(
             phi = inv_variances[0, 0, idx, y, x].to(torch.float32)
         else:
             shifts = (-round(dmjds[idx] * rate[1]), -round(dmjds[idx] * rate[0]))
-            psi = torch.roll(datas[0, 0, idx], shifts=shifts, dims=[0, 1])[y, x].to(
-                torch.float32
-            )
-            phi = torch.roll(inv_variances[0, 0, idx], shifts=shifts, dims=[0, 1])[
-                y, x
-            ].to(torch.float32)
+            psi = torch.roll(datas[0, 0, idx], shifts=shifts, dims=[0, 1])[y, x].to(torch.float32)
+            phi = torch.roll(inv_variances[0, 0, idx], shifts=shifts, dims=[0, 1])[y, x].to(torch.float32)
 
         sum_psi = sum_psi + psi
         sum_phi = sum_phi + phi
@@ -154,14 +146,8 @@ def recompute_pixel_statistics(
     alpha_snr = alpha * sqrt_phi if sqrt_phi > 0 else 0.0
     n_used = len(per_image_flux)
     flux_std = float(np.std(per_image_flux)) if n_used > 1 else 0.0
-    flux_snr = (
-        (alpha / flux_std) * np.sqrt(n_used) if flux_std > 0 else 0.0
-    )
-    iv_flux_snr = (
-        alpha * np.sqrt(n_used) / np.sqrt(sum_inv_phi_f)
-        if sum_inv_phi_f > 0
-        else 0.0
-    )
+    flux_snr = (alpha / flux_std) * np.sqrt(n_used) if flux_std > 0 else 0.0
+    iv_flux_snr = alpha * np.sqrt(n_used) / np.sqrt(sum_inv_phi_f) if sum_inv_phi_f > 0 else 0.0
 
     return {
         "sum_psi": sum_psi_f,
@@ -209,9 +195,7 @@ def log_snr_debug_samples(
 
     for det_i in sample_idx:
         x, y, rate_idx, flux_snr_col, flux, det_snr = detections[det_i, :6]
-        iv_flux_snr_col = (
-            float(detections[det_i, 6]) if detections.shape[1] > 6 else np.nan
-        )
+        iv_flux_snr_col = float(detections[det_i, 6]) if detections.shape[1] > 6 else np.nan
         x_i, y_i = int(x), int(y)
         rate_idx_i = int(round(rate_idx))
         assigned_rate = rates[rate_idx_i]
@@ -233,9 +217,7 @@ def log_snr_debug_samples(
             assigned_stats = recompute_pixel_statistics(
                 datas, inv_variances, dmjds, assigned_rate, y_i, x_i, n_im
             )
-            wrong_stats = recompute_pixel_statistics(
-                datas, inv_variances, dmjds, mean_rate, y_i, x_i, n_im
-            )
+            wrong_stats = recompute_pixel_statistics(datas, inv_variances, dmjds, mean_rate, y_i, x_i, n_im)
             entry.update(
                 {
                     "assigned_nu": assigned_stats["nu"],
@@ -286,18 +268,10 @@ def run_shifts(
     cv = torch.zeros_like(datas)
     cv[0, 0, 0] = inv_variances[0, 0, 0]
 
-    snr_image = torch.zeros(
-        (1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype
-    )
-    flux_snr_image = torch.zeros(
-        (1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype
-    )
-    iv_flux_snr_image = torch.zeros(
-        (1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype
-    )
-    alpha_image = torch.zeros(
-        (1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype
-    )
+    snr_image = torch.zeros((1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype)
+    flux_snr_image = torch.zeros((1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype)
+    iv_flux_snr_image = torch.zeros((1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype)
+    alpha_image = torch.zeros((1, 1, len(rates), datas.size()[3], datas.size()[4]), dtype=word_dtype)
 
     # rates=[[-200.6777606841237, 78.88276756451387]]
     for ir in range(len(rates)):
@@ -311,9 +285,7 @@ def run_shifts(
                 0,
                 idx,
             ] = torch.roll(datas[0, 0, idx], shifts=shifts, dims=[0, 1])
-            cv[0, 0, idx] = torch.roll(
-                inv_variances[0, 0, idx], shifts=shifts, dims=[0, 1]
-            )
+            cv[0, 0, idx] = torch.roll(inv_variances[0, 0, idx], shifts=shifts, dims=[0, 1])
         # C = functional.conv3d(c, kernel)
         # sums = torch.sum(functional.conv3d(c, ones,padding='same'), 2)
 
@@ -327,15 +299,9 @@ def run_shifts(
         flux = torch.nan_to_num(PSI / PHI, nan=0.0, posinf=0.0, neginf=0.0)
         sum_flux = torch.nansum(flux, 2)
         sum_flux_sq = torch.nansum(flux * flux, 2)
-        alpha, flux_snr = _flux_snr_from_moments(
-            sum_flux[0, 0], sum_flux_sq[0, 0], n_im, word_dtype
-        )
-        sum_inv_phi = torch.nansum(
-            torch.where(PHI > 0, 1.0 / PHI, torch.zeros_like(PHI)), dim=2
-        )[0, 0]
-        iv_flux_snr = _flux_snr_from_inv_var(
-            alpha, sum_inv_phi, n_im, word_dtype
-        )
+        alpha, flux_snr = _flux_snr_from_moments(sum_flux[0, 0], sum_flux_sq[0, 0], n_im, word_dtype)
+        sum_inv_phi = torch.nansum(torch.where(PHI > 0, 1.0 / PHI, torch.zeros_like(PHI)), dim=2)[0, 0]
+        iv_flux_snr = _flux_snr_from_inv_var(alpha, sum_inv_phi, n_im, word_dtype)
         alpha = alpha.unsqueeze(0).unsqueeze(0)
         flux_snr = flux_snr.unsqueeze(0).unsqueeze(0)
         iv_flux_snr = iv_flux_snr.unsqueeze(0).unsqueeze(0)
@@ -348,9 +314,7 @@ def run_shifts(
         where = nu[0, 0] > min_snr
         inds = where.nonzero()
 
-        snr_image[0, 0, ir, inds[:, 0], inds[:, 1]] = (
-            nu[0, 0, inds[:, 0], inds[:, 1]].cpu().to(word_dtype)
-        )
+        snr_image[0, 0, ir, inds[:, 0], inds[:, 1]] = nu[0, 0, inds[:, 0], inds[:, 1]].cpu().to(word_dtype)
         flux_snr_image[0, 0, ir, inds[:, 0], inds[:, 1]] = (
             flux_snr[0, 0, inds[:, 0], inds[:, 1]].cpu().to(word_dtype)
         )
@@ -375,7 +339,13 @@ def run_shifts(
 
 
 def trim_negative_snr(
-    snr_image, alpha_image, sort_inds, n_keep, A, B, dtype=np.float16,
+    snr_image,
+    alpha_image,
+    sort_inds,
+    n_keep,
+    A,
+    B,
+    dtype=np.float16,
     flux_snr_image=None,
     iv_flux_snr_image=None,
 ):
@@ -451,7 +421,6 @@ def brightness_filter(
     test_high=1.15,
     test_low=0.85,
 ):
-
     device = get_device()
     nb_ref = torch.as_tensor(
         10.0 ** np.linspace(np.log10(test_low), np.log10(test_high), n_bright_test),
@@ -461,9 +430,7 @@ def brightness_filter(
 
     for ir in range(len(rates)):
         t1 = time.time()
-        w = np.where(
-            (detections[:, 2] == rates[ir][0]) & (detections[:, 3] == rates[ir][1])
-        )
+        w = np.where((detections[:, 2] == rates[ir][0]) & (detections[:, 3] == rates[ir][1]))
 
         for idx in range(1, n_im):
             shifts = (
@@ -485,14 +452,10 @@ def brightness_filter(
             for ib in range(nb.size()[0]):
                 k[:, ib, :, :, :] *= nb[ib]
 
-            diff = c[:, :, :, y - khw : y + khw, x - khw : x + khw].repeat(
-                (1, n_bright_test, 1, 1, 1)
-            )
+            diff = c[:, :, :, y - khw : y + khw, x - khw : x + khw].repeat((1, n_bright_test, 1, 1, 1))
             diff -= k
             diff = diff * diff
-            diff *= cv[:, :, :, y - khw : y + khw, x - khw : x + khw].repeat(
-                (1, n_bright_test, 1, 1, 1)
-            )
+            diff *= cv[:, :, :, y - khw : y + khw, x - khw : x + khw].repeat((1, n_bright_test, 1, 1, 1))
 
             tmp = torch.sum(diff, (0, 2, 3, 4))
             arg_mins[idx] = torch.argmin(tmp)
@@ -501,32 +464,25 @@ def brightness_filter(
 
         W = np.where((arg_mins_cpu != 0) & (arg_mins_cpu != (n_bright_test - 1)))
         logger.debug(
-            (
-                f"{ir + 1}/{len(rates)}, pre: {len(w[0])}, "
-                f"post: {len(W[0])},  in time {time.time() - t1}"
-            )
+            (f"{ir + 1}/{len(rates)}, pre: {len(w[0])}, post: {len(W[0])},  in time {time.time() - t1}")
         )
         if ir == 0:
             keeps = W[0]
         else:
             keeps = np.concatenate([keeps, W[0]])
-    logger.debug(
-        (
-            f"Number kept after brightness filter {len(keeps)}"
-            f" of {len(detections)} total detections."
-        )
-    )
+    logger.debug((f"Number kept after brightness filter {len(keeps)} of {len(detections)} total detections."))
 
     return keeps
 
 
 def create_stamps(im_datas, im_masks, c, cv, dmjds, rates, filt_detections, khw):
-    # create stamps that are centred on the location of sources in filt_detections
-    # do all the sources wit the same shift rates in batches. 
-    stamp_width = 2*khw+1
+    # create stamps that are centred on the location of sources in
+    # filt_detections
+    # do all the sources wit the same shift rates in batches.
+    stamp_width = 2 * khw + 1
     mean_stamps = mean_stamps = np.full(
-            (len(filt_detections), stamp_width, stamp_width), np.nan, dtype=np.float32
-            )
+        (len(filt_detections), stamp_width, stamp_width), np.nan, dtype=np.float32
+    )
     for ir in range(len(rates)):
         # these are required to reset from the nans below
         c[0, 0, 0] = im_datas[0, 0, 0]
@@ -548,20 +504,24 @@ def create_stamps(im_datas, im_masks, c, cv, dmjds, rates, filt_detections, khw)
 
         for iw in w[0]:
             x, y = filt_detections[iw, :2].astype("int")
-            # im_datas is padded by khw; detection (x, y) is in the original frame.
+            # im_datas is padded by khw; detection (x, y) is in the original
+            # frame.
             y0, y1 = y, y + stamp_width
             x0, x1 = x, x + stamp_width
             mean_stamp = mean_stamp_frame[0, 0, y0:y1, x0:x1]
             mask = np.copy(mask_frame[0, 0, y0:y1, x0:x1].cpu())
             mask[np.where((np.isnan(mask)) | (np.isinf(mask)))] = 0.0
-            np.clip(mask, 1.0, 1.0*len(dmjds), out=mask)
+            np.clip(mask, 1.0, 1.0 * len(dmjds), out=mask)
             stamp = np.copy(mean_stamp.cpu()) / mask
             if stamp.shape != (stamp_width, stamp_width):
-                  logger.warning(
-                      "Skipping detection %d: stamp shape %s (expected %dx%d)",
-                      iw, stamp.shape, stamp_width, stamp_width,
-                  )
-                  continue
+                logger.warning(
+                    "Skipping detection %d: stamp shape %s (expected %dx%d)",
+                    iw,
+                    stamp.shape,
+                    stamp_width,
+                    stamp_width,
+                )
+                continue
             mean_stamps[iw] = stamp
 
     del mask, mean_stamp, mean_stamp_frame, mask_frame
@@ -573,23 +533,23 @@ def create_stamps(im_datas, im_masks, c, cv, dmjds, rates, filt_detections, khw)
 
 # trim the ones with peak offset more than peak_offset_max pixels
 def peak_offset_filter(stamps, peak_offset_max):
-   """Drop stamps whose brightest pixel is far from the stamp center.
- 
-      Assumes stamps were built with detection (x, y) centered at (khw, khw),
-      i.e. via centered extraction in :func:`create_stamps`.
-   """
-   (N, a, b) = stamps.shape
-   (gx, gy) = np.meshgrid(np.arange(b), np.arange(a))
-   gx = gx.reshape(a * b)
-   gy = gy.reshape(a * b)
-   rs_stamps = stamps.reshape(N, a * b)
-   args = np.argmax(rs_stamps, axis=1)
-   X = gx[args]
-   Y = gy[args]
-   # For size 2*khw+1, (b/2, a/2) is the nominal center pixel.
-   radial_d = np.hypot(X - (b - 1) / 2.0, Y - (a - 1) / 2.0)
-   keep = np.where(radial_d < peak_offset_max)[0]
-   return keep
+    """Drop stamps whose brightest pixel is far from the stamp center.
+
+    Assumes stamps were built with detection (x, y) centered at (khw, khw),
+    i.e. via centered extraction in :func:`create_stamps`.
+    """
+    (N, a, b) = stamps.shape
+    (gx, gy) = np.meshgrid(np.arange(b), np.arange(a))
+    gx = gx.reshape(a * b)
+    gy = gy.reshape(a * b)
+    rs_stamps = stamps.reshape(N, a * b)
+    args = np.argmax(rs_stamps, axis=1)
+    X = gx[args]
+    Y = gy[args]
+    # For size 2*khw+1, (b/2, a/2) is the nominal center pixel.
+    radial_d = np.hypot(X - (b - 1) / 2.0, Y - (a - 1) / 2.0)
+    keep = np.where(radial_d < peak_offset_max)[0]
+    return keep
 
 
 # do predictive line clustering
@@ -619,22 +579,15 @@ def predictive_line_cluster_indices(
         # overflows in large detection lists
         w = np.where(
             (proc_filt_detections[:, 0] > proc_filt_detections[arg_max, 0] - init_select_proc_distance)
-            & (
-                proc_filt_detections[:, 0]
-                < proc_filt_detections[arg_max, 0] + init_select_proc_distance
-            )
+            & (proc_filt_detections[:, 0] < proc_filt_detections[arg_max, 0] + init_select_proc_distance)
             & (proc_filt_detections[:, 1] > proc_filt_detections[arg_max, 1] - init_select_proc_distance)
-            & (
-                proc_filt_detections[:, 1]
-                < proc_filt_detections[arg_max, 1] + init_select_proc_distance
-            )
+            & (proc_filt_detections[:, 1] < proc_filt_detections[arg_max, 1] + init_select_proc_distance)
         )
 
         W = np.where(
             (
                 (proc_filt_detections[w[0], 0] - proc_filt_detections[arg_max, 0]) ** 2
-                + (proc_filt_detections[w[0], 1] - proc_filt_detections[arg_max, 1])
-                ** 2
+                + (proc_filt_detections[w[0], 1] - proc_filt_detections[arg_max, 1]) ** 2
             )
             < init_select_proc_distance**2
         )
@@ -665,11 +618,7 @@ def predictive_line_cluster_indices(
         bottom = np.sqrt(dx2 + dy2)
         dist = top / bottom
 
-        clust = np.where(
-            (dist < dist_lim)
-            | (np.isnan(dist))
-            | ((dist < dist_lim) & (drx == 0) & (dry == 0))
-        )
+        clust = np.where((dist < dist_lim) | (np.isnan(dist)) | ((dist < dist_lim) & (drx == 0) & (dry == 0)))
         if len(clust[0]) >= min_samp:
             clust_inds.append(proc_inds[arg_max])
 
@@ -682,10 +631,15 @@ def predictive_line_cluster_indices(
 
 
 def predictive_line_cluster(
-    filt_detections, stamps, dmjds, dist_lim, rates, min_samp=2,
+    filt_detections,
+    stamps,
+    dmjds,
+    dist_lim,
+    rates,
+    min_samp=2,
     init_select_proc_distance=60,
 ):
-    """Backward-compatible wrapper: subset of ``filt_detections`` and ``stamps``."""
+    """Return the subset of ``filt_detections`` and ``stamps`` kept."""
     idx = predictive_line_cluster_indices(
         filt_detections, dmjds, dist_lim, rates, min_samp, init_select_proc_distance
     )
@@ -706,7 +660,6 @@ def position_filter(
     n_offsets=5,
 ):
     clust_detections = detections
-    clust_stamps = stamps
     # now apply a positional filter on the clust_detections to see
     # if the likelihood minimimum is near the centre
     # n_offsets = 5 # +- n_offsets in x and y
@@ -798,7 +751,6 @@ def brightness_filter_fast(
     n_det_iter=200,
     word_dtype=torch.float16,
 ):
-
     device = get_device()
 
     nb_ref = torch.as_tensor(
@@ -852,9 +804,7 @@ def brightness_filter_fast(
             # Extract coordinates for all detections at this rate
             xs = detections[det_idx, 0].astype(int) + khw
             ys = detections[det_idx, 1].astype(int) + khw
-            fluxes = torch.as_tensor(
-                detections[det_idx, 4], dtype=word_dtype, device=device
-            )
+            fluxes = torch.as_tensor(detections[det_idx, 4], dtype=word_dtype, device=device)
 
             # Batch-extract all patches via advanced indexing
             c_3d = c[0, 0]  # (n_im, H, W)
@@ -946,12 +896,7 @@ def brightness_filter_fast(
     else:
         keeps = np.array([], dtype=np.intp)
 
-    logger.debug(
-        (
-            f"Number kept after brightness filter {len(keeps)} "
-            f"of {len(detections)} total detections."
-        )
-    )
+    logger.debug((f"Number kept after brightness filter {len(keeps)} of {len(detections)} total detections."))
 
     return keeps
 
@@ -1018,46 +963,30 @@ def run_shifts_topk(
             sum_flux_sq += flux_i * flux_i
             sum_inv_phi += torch.where(phi > 0, 1.0 / phi, torch.zeros_like(phi))
 
-        nu = torch.nan_to_num(
-            sum_psi / torch.sqrt(sum_phi), nan=-1.0, posinf=0.0, neginf=-1.0
-        )
-        alpha, flux_snr = _flux_snr_from_moments(
-            sum_flux, sum_flux_sq, n_im, work_dtype
-        )
-        iv_flux_snr = _flux_snr_from_inv_var(
-            alpha, sum_inv_phi, n_im, work_dtype
-        )
+        nu = torch.nan_to_num(sum_psi / torch.sqrt(sum_phi), nan=-1.0, posinf=0.0, neginf=-1.0)
+        alpha, flux_snr = _flux_snr_from_moments(sum_flux, sum_flux_sq, n_im, work_dtype)
+        iv_flux_snr = _flux_snr_from_inv_var(alpha, sum_inv_phi, n_im, work_dtype)
 
         nu = torch.where(nu > min_snr, nu, torch.full_like(nu, -float("inf")))
         alpha = torch.where(torch.isfinite(nu), alpha, torch.zeros_like(alpha))
         flux_snr = torch.where(torch.isfinite(nu), flux_snr, torch.zeros_like(flux_snr))
-        iv_flux_snr = torch.where(
-            torch.isfinite(nu), iv_flux_snr, torch.zeros_like(iv_flux_snr)
-        )
+        iv_flux_snr = torch.where(torch.isfinite(nu), iv_flux_snr, torch.zeros_like(iv_flux_snr))
 
         x0 = 0
         while x0 < B:
             x1 = min(x0 + tile_w, B)
 
             prev_snr = top_snr_cpu[:, :, x0:x1].to(device=device, dtype=work_dtype)
-            prev_flux_snr = top_flux_snr_cpu[:, :, x0:x1].to(
-                device=device, dtype=work_dtype
-            )
-            prev_iv_flux_snr = top_iv_flux_snr_cpu[:, :, x0:x1].to(
-                device=device, dtype=work_dtype
-            )
+            prev_flux_snr = top_flux_snr_cpu[:, :, x0:x1].to(device=device, dtype=work_dtype)
+            prev_iv_flux_snr = top_iv_flux_snr_cpu[:, :, x0:x1].to(device=device, dtype=work_dtype)
             prev_alpha = top_alpha_cpu[:, :, x0:x1].to(device=device, dtype=work_dtype)
-            prev_rate = top_rate_idx_cpu[:, :, x0:x1].to(
-                device=device, dtype=torch.int32
-            )
+            prev_rate = top_rate_idx_cpu[:, :, x0:x1].to(device=device, dtype=torch.int32)
 
             cand_snr = nu[:, x0:x1].unsqueeze(0)
             cand_flux_snr = flux_snr[:, x0:x1].unsqueeze(0)
             cand_iv_flux_snr = iv_flux_snr[:, x0:x1].unsqueeze(0)
             cand_alpha = alpha[:, x0:x1].unsqueeze(0)
-            cand_rate = torch.full(
-                (1, A, x1 - x0), ir, dtype=torch.int32, device=device
-            )
+            cand_rate = torch.full((1, A, x1 - x0), ir, dtype=torch.int32, device=device)
 
             all_snr = torch.cat([prev_snr, cand_snr], dim=0)
             _, idx = torch.topk(all_snr, k=k, dim=0, largest=True, sorted=True)

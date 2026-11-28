@@ -54,9 +54,7 @@ def test_sso_catalog_to_plants_clip_and_columns():
             "mag": np.array([22.0, 23.0]),
         }
     )
-    plants = sso_catalog_to_plants(
-        cat, wcs=wcs, xy0=(0.0, 0.0), bbox_width=200, bbox_height=200
-    )
+    plants = sso_catalog_to_plants(cat, wcs=wcs, xy0=(0.0, 0.0), bbox_width=200, bbox_height=200)
     assert len(plants) == 1
     assert plants["plant_id"][0] == 1
     assert set(plants.colnames) == {

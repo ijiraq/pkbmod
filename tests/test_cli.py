@@ -71,9 +71,7 @@ def test_mode_is_required():
 
 def test_only_the_filesystem_mode_remains():
     subparsers = [
-        action
-        for action in cli.build_parser()._actions
-        if isinstance(action, argparse._SubParsersAction)
+        action for action in cli.build_parser()._actions if isinstance(action, argparse._SubParsersAction)
     ]
     assert len(subparsers) == 1
     assert list(subparsers[0].choices) == ["filesystem"]

@@ -24,12 +24,11 @@ DEFAULT_BAD_FLAGS = (
 
 
 def read_flag_list_from_file(flags_fn) -> List[str]:
-    """Read the list of flags to mask
-    """
+    """Read the list of flags to mask"""
     flag_keys = []
     with open(flags_fn) as han:
         for line in han.readlines():
-            if line.startswith('#'):
+            if line.startswith("#"):
                 continue
             key = line.split()[0]
             flag_keys.append(key)
@@ -61,7 +60,7 @@ class StackParams(object):
 
     def save(self) -> None:
         logger.info(f"Saving params to {self.params_filename}")
-        with open(self.params_filename, 'w+') as han:
+        with open(self.params_filename, "w+") as han:
             json.dump(asdict(self), han)
 
     def __iter__(self) -> dict:

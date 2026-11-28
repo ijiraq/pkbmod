@@ -6,6 +6,7 @@ Catalogs are already propagated to the visit epoch (``ra``/``dec`` in deg,
 The WCS arguments are duck-typed (anything with the ``skyToPixelArray``
 method of `lsst.afw.geom.SkyWcs`), so this module does not import ``lsst``.
 """
+
 from __future__ import annotations
 
 import logging
@@ -100,9 +101,7 @@ def sso_catalog_to_plants(
     ox, oy = float(xy0[0]), float(xy0[1])
     x0 = np.asarray(x, dtype=np.float64) - ox
     y0 = np.asarray(y, dtype=np.float64) - oy
-    rate_x, rate_y = dra_ddec_arcsec_h_to_rate_pix_day(
-        ra, dec, catalog["dra"], catalog["ddec"], wcs
-    )
+    rate_x, rate_y = dra_ddec_arcsec_h_to_rate_pix_day(ra, dec, catalog["dra"], catalog["ddec"], wcs)
 
     plants = Table(
         {
@@ -117,10 +116,7 @@ def sso_catalog_to_plants(
         }
     )
     on_image = (
-        (plants["x0"] > 0)
-        & (plants["x0"] < bbox_width)
-        & (plants["y0"] > 0)
-        & (plants["y0"] < bbox_height)
+        (plants["x0"] > 0) & (plants["x0"] < bbox_width) & (plants["y0"] > 0) & (plants["y0"] < bbox_height)
     )
     return plants[on_image]
 

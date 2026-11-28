@@ -1,9 +1,9 @@
-"""Motion-compensated stamp coadds for Butler skymap/tract/patch (CFHT-style pickles).
+"""Motion-compensated stamp coadds of search detections.
 
-Reloads difference warps and builds per-detection cutouts by shifting each epoch
-to account for linear motion (pixels/day × dmjd), then stacks with masked
-mean and median — matching the behavior intended by ``make_stamps_CFHT.py``.
+Builds per-detection cutouts by shifting each epoch to account for linear
+motion (pixels/day × dmjd), then stacks with masked mean and median.
 """
+
 from __future__ import annotations
 
 import logging
@@ -99,7 +99,7 @@ def _motion_coadd_one_cutout_size(
     pad: int,
     cutout_size: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (mean_stamps, median_stamps) with shape (n_src, cutout, cutout)."""
+    """Return (mean_stamps, median_stamps), each (n_src, cutout, cutout)."""
     n_src = len(x)
     n_t = len(dmjds)
     hcos = cutout_size // 2
@@ -133,7 +133,7 @@ def _motion_coadd_one_cutout_size(
 
 
 def detections_table_to_arrays(table) -> dict[str, np.ndarray]:
-    """Convert an Astropy detections table to the arrays used by motion coadds."""
+    """Convert a detections table to the arrays used by motion coadds."""
     if len(table) == 0:
         empty = np.zeros(0, dtype=np.float64)
         return {

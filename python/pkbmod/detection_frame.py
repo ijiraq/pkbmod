@@ -1,14 +1,18 @@
 """Sky coordinate frame for detection x/y in numpy image pixel coordinates.
 
-Detection rows use pixel positions in the same frame as ``stack_inputs['datas'][0]``
-(and as plant ``x0``/``y0``): integer indices into the 2D numpy arrays (local origin).
+Detection rows use pixel positions in the same frame as
+``stack_inputs['datas'][0]`` (and as plant ``x0``/``y0``): integer indices
+into the 2D numpy arrays (local origin).
 
-For LSST Butler warps, ``parent_origin_xy`` is ``(getX0(), getY0())`` of the reference
-exposure; parent pixel = local + origin for :meth:`lsst.afw.geom.SkyWcs.pixelToSky`.
+For LSST Butler warps, ``parent_origin_xy`` is ``(getX0(), getY0())`` of the
+reference exposure; parent pixel = local + origin for
+:meth:`lsst.afw.geom.SkyWcs.pixelToSky`.
 
-For FITS-based `pkbmod.fits_data_model.ExtractedDataModel`, ``parent_origin_xy`` is
-``(0, 0)`` and :class:`astropy.wcs.WCS` matches ``all_world2pix`` / numpy indices.
+For FITS-based `pkbmod.fits_data_model.ExtractedDataModel`,
+``parent_origin_xy`` is ``(0, 0)`` and :class:`astropy.wcs.WCS` matches
+``all_world2pix`` / numpy indices.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,13 +23,17 @@ from typing import Any, Mapping
 import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
+
 logger = logging.getLogger(__name__)
 
 
 def detection_xy_to_radec_deg(
     frame: Mapping[str, Any] | None, x: float, y: float
 ) -> tuple[float | None, float | None]:
-    """Return ICRS RA/Dec in degrees for detection pixel (x, y), or (None, None)."""
+    """Return ICRS RA/Dec in degrees for detection pixel (x, y).
+
+    Returns (None, None) if the frame gives no WCS.
+    """
     if frame is None:
         return None, None
     ox, oy = frame["parent_origin_xy"]
@@ -47,7 +55,7 @@ def radec_deg_to_detection_xy(
     ra_deg: float | np.ndarray,
     dec_deg: float | np.ndarray,
 ) -> tuple[float | np.ndarray | None, float | np.ndarray | None]:
-    """Inverse of :func:`detection_xy_to_radec_deg` for local warp pixel indices."""
+    """Inverse of :func:`detection_xy_to_radec_deg`, giving local indices."""
     if frame is None:
         return None, None
     ox, oy = frame["parent_origin_xy"]
@@ -74,7 +82,10 @@ def radec_deg_to_detection_xy(
 
 
 def write_detection_frame_sidecar(path: str | Path, frame: Mapping[str, Any]) -> None:
-    """Write JSON with serializable parts of ``detection_frame`` (no WCS objects)."""
+    """Write JSON with the serializable parts of ``detection_frame``.
+
+    The WCS objects are not written.
+    """
     path = Path(path)
     out: dict[str, Any] = {
         "source": frame.get("source", "unknown"),
