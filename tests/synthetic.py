@@ -186,8 +186,9 @@ def make_stack_inputs(
         "masks": np.zeros((n_im, ny, nx), dtype=np.uint32),
         "variances": variances.astype(dtype),
         "psfs": np.array([psf] * n_im, dtype=dtype),
-        "dmjds": DMJDS.astype(dtype),
-        "mjds": (MJD0 + DMJDS).astype(dtype),
+        # Times stay float64: float32 loses minutes of absolute MJD precision.
+        "dmjds": DMJDS.astype(np.float64),
+        "mjds": (MJD0 + DMJDS).astype(np.float64),
         "fwhms": np.full(n_im, FWHM, dtype=dtype),
         "im_nums": np.arange(FIRST_VISIT, FIRST_VISIT + n_im, dtype=np.int32),
     }

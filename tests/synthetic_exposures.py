@@ -82,11 +82,11 @@ def make_patch_wcs():
 def _visit_info(mjd_mid: float):
     """Return visit information for an exposure centred on ``mjd_mid``.
 
-    The tasks add half the exposure time to the recorded date, so the
-    recorded date is that of the start of the exposure.
+    `lsst.afw.image.VisitInfo` stores the TAI date at mid-exposure.
     """
-    start = mjd_mid - 0.5 * EXPOSURE_TIME / 86400.0
-    return afwImage.VisitInfo(exposureTime=EXPOSURE_TIME, date=DateTime(start, DateTime.MJD, DateTime.TAI))
+    return afwImage.VisitInfo(
+        exposureTime=EXPOSURE_TIME, date=DateTime(mjd_mid, DateTime.MJD, DateTime.TAI)
+    )
 
 
 def make_warp(data, variance, mask, mjd_mid, *, psf_fwhm=WARP_FWHM):
@@ -143,7 +143,6 @@ def make_warps(stack_inputs=None, **kwargs):
             stack_inputs["datas"][idx],
             stack_inputs["variances"][idx],
             stack_inputs["masks"][idx],
-            # Not the packed "mjds", which are single precision.
             MJD0 + DMJDS[idx],
             **kwargs,
         )

@@ -9,7 +9,6 @@ from pkbmod.fits_data_model import ExtractedDataModel
 from synthetic import (
     BITMASK,
     DMJDS,
-    EXPOSURE_TIME,
     FIRST_VISIT,
     FWHM,
     MJD0,
@@ -18,8 +17,6 @@ from synthetic import (
     make_stack_inputs,
     write_fits_tree,
 )
-
-HALF_EXPOSURE = EXPOSURE_TIME / 2.0 / 86400.0
 
 
 @pytest.fixture(scope="module")
@@ -63,8 +60,8 @@ def test_stack_inputs_match_files(base_dir, truth):
     np.testing.assert_array_equal(np.array(stack_inputs["masks"]), truth["masks"])
     for psf in stack_inputs["psfs"]:
         assert psf.sum() == pytest.approx(1.0, abs=1e-6)
-    # Times run from the start of the first exposure to mid-exposure.
-    np.testing.assert_allclose(stack_inputs["dmjds"], DMJDS + HALF_EXPOSURE, atol=1e-9)
+    # Properties store the start of each exposure; mid-exposure times are used.
+    np.testing.assert_allclose(stack_inputs["dmjds"], DMJDS, atol=1e-9)
     np.testing.assert_allclose(stack_inputs["mjds"], MJD0 + DMJDS, atol=1e-9)
     assert stack_inputs["fwhms"] == [FWHM] * len(DMJDS)
 

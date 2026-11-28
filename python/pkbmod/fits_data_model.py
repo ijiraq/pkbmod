@@ -159,15 +159,16 @@ class ExtractedDataModel:
     def properties(self) -> dict[int, dict[str, float]]:
         """Time and seeing of each visit, keyed by visit number (`dict`).
 
-        Each value holds ``dmjd`` (days from the start of the reference
-        visit to mid-exposure), ``mjd`` (mid-exposure) and ``fwhm``.
+        Each value holds ``dmjd`` (days from mid-exposure of the reference
+        visit to mid-exposure of this visit), ``mjd`` (mid-exposure) and
+        ``fwhm``. The properties file records the start of each exposure;
+        half the exposure time is added here.
         """
         if self._properties is not None:
             return self._properties
         filename = self.path / f"{self.properties_dataset_type}_{self.chip}.txt"
         logger.debug("Reading image properties from %s", filename)
         table = Table.read(filename, format="ascii.commented_header")
-        mjd0 = table[table["visit"] == self.ref_visit]["mjd"][0]
         properties = {}
         for row in table:
             visit = int(row["visit"])
@@ -175,10 +176,12 @@ class ExtractedDataModel:
                 continue
             half_exposure = float(row["exposure_time"]) / 2.0 / 86400.0
             properties[visit] = {
-                "dmjd": float(row["mjd"] - mjd0) + half_exposure,
                 "mjd": float(row["mjd"]) + half_exposure,
                 "fwhm": float(row["fwhm"]),
             }
+        mjd0 = properties[self.ref_visit]["mjd"]
+        for visit_properties in properties.values():
+            visit_properties["dmjd"] = visit_properties["mjd"] - mjd0
         logger.debug("Read properties of %d visits", len(properties))
         self._properties = properties
         return self._properties

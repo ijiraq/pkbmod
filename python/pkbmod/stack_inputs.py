@@ -131,6 +131,10 @@ def mask_variance(
 def pack_inputs(stack_inputs: dict[str, Any], data_dtype: type = np.float32) -> dict[str, Any]:
     """Convert the per-image lists of ``stack_inputs`` into arrays.
 
+    Absolute and relative times (``mjds``, ``dmjds``) are always packed as
+    ``float64``. Around MJD 60000, ``float32`` only resolves times to a few
+    minutes, while one second of motion is about ``1e-5`` day.
+
     Parameters
     ----------
     stack_inputs : `dict`
@@ -138,17 +142,21 @@ def pack_inputs(stack_inputs: dict[str, Any], data_dtype: type = np.float32) -> 
         `PER_IMAGE_KEYS`. Modified in place. The PSF entries (``psfs`` and
         ``fwhms``) may be absent, for callers that do not need them.
     data_dtype : `type`, optional
-        Floating point type for the image, variance, PSF and time arrays.
+        Floating point type for the image, variance, PSF and FWHM arrays.
 
     Returns
     -------
     stack_inputs : `dict`
         The same dictionary, with masks as ``uint32``, image numbers as
-        ``int32`` and the other per-image entries as ``data_dtype``.
+        ``int32``, times as ``float64`` and the image arrays as
+        ``data_dtype``.
     """
-    for key in ("datas", "variances", "psfs", "dmjds", "mjds", "fwhms"):
+    for key in ("datas", "variances", "psfs", "fwhms"):
         if key in stack_inputs:
             stack_inputs[key] = np.array(stack_inputs[key], dtype=data_dtype)
+    for key in ("dmjds", "mjds"):
+        if key in stack_inputs:
+            stack_inputs[key] = np.array(stack_inputs[key], dtype=np.float64)
     stack_inputs["masks"] = np.array(stack_inputs["masks"], dtype=np.uint32)
     stack_inputs["im_nums"] = np.array(stack_inputs["im_nums"], dtype=np.int32)
     return stack_inputs

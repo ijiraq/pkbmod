@@ -16,12 +16,14 @@ from lsst.geom import Point2D
 from lsst.pex.config import FieldValidationError
 from lsst.pipe.base import NoWorkFound, Pipeline, testUtils
 
+from pkbmod.stack_inputs import pack_inputs
 from pkbmod.tasks import (
     PkbmodMotionStampsConfig,
     PkbmodMotionStampsTask,
     PkbmodStackConfig,
     PkbmodStackTask,
     load_stack_inputs,
+    mid_exposure_mjd,
 )
 from synthetic import DMJDS, FIRST_VISIT, FWHM, MJD0, PLANT_RATES, PLANT_XY, make_stack_inputs
 from synthetic_exposures import (
@@ -205,6 +207,29 @@ def test_load_stack_inputs(warps, visits, psf_exposures, injection_catalogs):
     assert frame["reference_data_id"] == {"instrument": "HSC", "visit": FIRST_VISIT}
     assert frame["dataset_type"] == "some_warp"
     assert frame["wcs_astropy"] is not None
+
+
+def test_mid_exposure_mjd_uses_visit_info_date(warps, visits):
+    """VisitInfo.getDate() is already mid-exposure; do not add half again."""
+    exposure = warps[visits[0]]
+    assert mid_exposure_mjd(exposure) == pytest.approx(MJD0)
+
+
+def test_packed_exposure_times_keep_one_second(warps, visits):
+    one_second = 1.0 / 86400.0
+    replaced = dict(warps)
+    replaced[visits[1]] = make_warp(
+        warps[visits[1]].image.array,
+        warps[visits[1]].variance.array,
+        warps[visits[1]].mask.array,
+        MJD0 + one_second,
+    )
+    stack_inputs = load_stack_inputs(make_handles(replaced, "ExposureF"), with_psfs=False)
+    packed = pack_inputs(stack_inputs, np.float32)
+
+    assert packed["mjds"].dtype == np.float64
+    assert packed["mjds"][1] - packed["mjds"][0] == pytest.approx(one_second)
+    assert packed["dmjds"][1] == pytest.approx(one_second)
 
 
 def test_psf_comes_from_the_covering_detector(warps, psf_exposures):

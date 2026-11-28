@@ -154,7 +154,7 @@ def find_psf_exposure(psf_exposures: Iterable[Any], sky_point: Any) -> tuple[Any
 
 
 def mid_exposure_mjd(exposure: Any) -> float:
-    """Return the MJD the search uses as the time of an exposure.
+    """Return the mid-exposure MJD of an exposure.
 
     Parameters
     ----------
@@ -164,11 +164,10 @@ def mid_exposure_mjd(exposure: Any) -> float:
     Returns
     -------
     mjd : `float`
-        Date of the visit information plus half the exposure time.
+        TAI MJD at the middle of the exposure. `lsst.afw.image.VisitInfo`
+        already stores that date, so no half-exposure offset is applied.
     """
-    visit_info = exposure.getInfo().getVisitInfo()
-    start = visit_info.getDate().get(DateTime.MJD)
-    return float(start + 0.5 * visit_info.getExposureTime() / 86400.0)
+    return float(exposure.getInfo().getVisitInfo().getDate().get(DateTime.MJD))
 
 
 def _sky_wcs_to_astropy(sky_wcs: Any) -> WCS | None:

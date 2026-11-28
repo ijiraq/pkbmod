@@ -142,9 +142,27 @@ def test_pack_inputs_types_and_shapes(dtype):
     assert packed is stack_inputs
     assert packed["datas"].shape == (3, 6, 8)
     assert packed["psfs"].shape == (3, 3, 3)
-    for key in ("datas", "variances", "psfs", "dmjds", "mjds", "fwhms"):
+    for key in ("datas", "variances", "psfs", "fwhms"):
         assert packed[key].dtype == dtype
+    # Absolute and relative times keep float64 so one second remains distinct.
+    for key in ("dmjds", "mjds"):
+        assert packed[key].dtype == np.float64
     assert packed["masks"].dtype == np.uint32
     assert packed["im_nums"].dtype == np.int32
     assert list(packed["im_nums"]) == [100, 101, 102]
     assert packed["bitmask"] == {"BAD": 0, "SAT": SAT_BIT}
+
+
+def test_pack_inputs_keeps_one_second_of_mjd():
+    """Absolute MJDs near 60000 need float64; float32 rounds by minutes."""
+    mjd = 60523.25342861111
+    one_second = 1.0 / 86400.0
+    stack_inputs = make_small_inputs(n_im=2)
+    stack_inputs["mjds"] = [mjd, mjd + one_second]
+    stack_inputs["dmjds"] = [0.0, one_second]
+
+    packed = pack_inputs(stack_inputs, data_dtype=np.float32)
+
+    assert packed["mjds"][1] - packed["mjds"][0] == pytest.approx(one_second)
+    assert float(np.float32(mjd + one_second)) - float(np.float32(mjd)) != pytest.approx(one_second)
+    assert packed["dmjds"][1] == pytest.approx(one_second)
