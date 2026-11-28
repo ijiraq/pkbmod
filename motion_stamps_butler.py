@@ -6,12 +6,10 @@ mean and median — matching the behavior intended by ``make_stamps_CFHT.py``.
 """
 from __future__ import annotations
 
-import json
 import logging
-import pickle
 import re
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Sequence
 
 import numpy as np
 from numpy import ma
@@ -208,117 +206,3 @@ def compute_motion_stamps(
         out[f"mean_{cs}"] = mean_s
         out[f"median_{cs}"] = med_s
     return out
-
-
-def run_motion_stamps(
-    *,
-    butler: str,
-    collections: str,
-    day_obs: int,
-    skymap: str,
-    tract: int,
-    patch: int,
-    band: str,
-    dataset_type: str,
-    instrument: str,
-    psf_dataset_type: str,
-    detections_path: str | Path,
-    output_dir: str | Path | None,
-    flag_keys: Sequence[str],
-    variance_trim: float,
-    data_dtype: np.dtype = np.float32,
-    cutout_sizes: tuple[int, ...] = (CUTOUT_NARROW, CUTOUT_WIDE),
-) -> dict[str, Path]:
-    """Load warps, build motion-compensated stamps, write ``.npy`` products.
-
-    Returns a map label -> path written.
-    """
-    from butler_data_model import ButlerDataModel
-
-    detections_path = Path(detections_path)
-    dets = parse_sns_detections_txt(detections_path)
-    dm = ButlerDataModel(
-        butler=butler,
-        collections=collections,
-        day_obs=day_obs,
-        skymap=skymap,
-        tract=tract,
-        patch=patch,
-        band=band,
-        instrument=instrument,
-        dataset_type=dataset_type,
-        data_dtype=data_dtype,
-        psf_dataset_type=psf_dataset_type,
-        with_plants=False,
-    )
-    dm.mask_variance(variance_trim)
-    dm.pack_inputs()
-    si = dm.stack_inputs
-    datas = si["datas"]
-    masks = si["masks"]
-    dmjds = np.asarray(si["dmjds"], dtype=np.float64)
-    bitmask = si["bitmask"]
-    del dm
-
-    cubes = compute_motion_stamps(
-        dets=dets,
-        datas=datas,
-        masks=masks,
-        dmjds=dmjds,
-        bitmask=bitmask,
-        flag_keys=flag_keys,
-        cutout_sizes=cutout_sizes,
-    )
-
-    out_dir = Path(output_dir) if output_dir is not None else detections_path.parent
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    written: dict[str, Path] = {}
-    base = f"stamps_tg_{day_obs}_{band}_{tract}_{patch}"
-    path_map = {
-        f"mean_{CUTOUT_NARROW}": out_dir / f"{base}_sr.npy",
-        f"median_{CUTOUT_NARROW}": out_dir / f"{base}_sr_med.npy",
-        f"mean_{CUTOUT_WIDE}": out_dir / f"{base}_w_sr.npy",
-        f"median_{CUTOUT_WIDE}": out_dir / f"{base}_w_sr_med.npy",
-    }
-    for key, path in path_map.items():
-        if key not in cubes:
-            continue
-        np.save(path, cubes[key])
-        written[key] = path
-        logger.info("Wrote %s", path)
-
-    return written
-
-
-def load_params_json(params_path: str | Path) -> dict[str, Any]:
-    with open(params_path, encoding="utf-8") as han:
-        return json.load(han)
-
-
-def resolve_variance_trim_and_badflags(
-    *,
-    params_path: Path,
-    variance_trim_cli: float | None,
-    badflags_cli: list[str] | None,
-    default_badflags: Sequence[str] | None = None,
-) -> tuple[float, list[str]]:
-    variance_trim = 1.3
-    badflags: list[str] = []
-    if params_path.is_file():
-        p = load_params_json(params_path)
-        variance_trim = float(p.get("variance_trim", variance_trim))
-        bf = p.get("badflags")
-        if isinstance(bf, list):
-            badflags = [str(x) for x in bf]
-    if badflags_cli:
-        badflags = list(badflags_cli)
-    elif not badflags and default_badflags:
-        badflags = list(default_badflags)
-    if variance_trim_cli is not None:
-        variance_trim = float(variance_trim_cli)
-    if not badflags:
-        raise ValueError(
-            "badflags empty: pass --flagkeys (before parse) / --badflags or ensure params.json has badflags"
-        )
-    return variance_trim, badflags
