@@ -1,85 +1,120 @@
 # Plant `det_*` columns and parameter mapping
 
-This page describes how detection filtering stages relate to columns on the matched-plants output and how to control them via the `pkbmod` CLI, `params.json`, and hardcoded constants in `stack.py`.
+The search (`pkbmod.search.run`) reduces its list of candidates in stages. The
+plant table records, for each injected source, whether a candidate matching it
+was still present after each stage. This page relates those columns to the
+stages and to the parameters that control them.
 
-## Output files
+Parameters are given as command line options of `pkbmod` or as config fields
+of `PkbmodStackTask`; both end up in the same parameter dictionary
+(`pkbmod.params.StackParams`), which is written to `params.json` by the command
+line and to `pkbmodStackParams` by the task.
 
-- **Plants table** (`plant_matches.txt` in filesystem mode; under the Butler output patch directory in Butler mode) includes binary columns **`det_shift`**, **`det_filt`**, **`det_gird`**, **`det_final`** plus **`num_match`**, **`min_dist_r`**, **`min_dist_v`**, **`flux`**, **`snr`**, etc.
-- **`plant_matches.detection_matches.txt`** (same basename, `.detection_matches.txt`): long-form join rows with **`detection_type`** for each plant–detection pair.
+## Outputs
 
-Naming note: **`det_gird`** is the identifier used in **`stack.py`** (likely shorthand for “grid” / positional refinement). Older notes may mention **`det_clust`** as a plant column; the current pipeline uses **`det_gird`** and **`det_final`**, not **`det_clust`**, on the plants table.
+| Content | Command line | PipelineTask |
+|---------|--------------|--------------|
+| Plant table | `plant_matches.txt` | `pkbmodPlantMatches` |
+| Matched pairs | `plant_matches.detection_matches.txt` | `pkbmodDetectionMatches` |
+
+The plant table has the binary columns `det_shift`, `det_bright`, `det_peak`,
+`det_pvar`, `det_clust`, `det_snr` and `det_pos`, and `num_match`,
+`min_dist_r`, `min_dist_v`, `flux` and `snr`. The last five refer to the final
+stage, `det_pos`. The matched-pairs table has one row per pair of plant and
+candidate, with the stage in `detection_type`.
 
 ## What each `det_*` column means
 
-For each stage, **`summarize_plant_matches`** sets **`det_*` = 1** for a plant if **at least one** detection in that stage’s catalogue lies within **`dist_max`** pixels (spatial) and **`dist_rate_max`** in rate space (difference between detector motion rate and planted rate).
+A column is 1 for a plant if at least one candidate that survived that stage
+lies within `dist_max` pixels of it and within `dist_rate_max` of its rate
+(pixels per day). Each stage works on the survivors of the one before.
 
-| Column       | Candidate subset |
-|-------------|------------------|
-| **`det_shift`** | All rows after initial shift-and-stack and **positive flux** only (`trim_negative_flux`). |
-| **`det_filt`**  | Rows that also pass **brightness template** filtering and **`peak_offset_max`** stamping. |
-| **`det_gird`**  | Cluster representatives after **predictive line clustering**, then **`trim_snr`**. |
-| **`det_final`** | Final list written to **`sns_*_detections.txt`** after optional position-grid refinement; with **`position_filter` disabled** in `stack.run`, **`det_final`** matches **`det_gird`**. |
+| Column | Candidates |
+|--------|------------|
+| `det_shift` | The initial shift-and-stack list, with positive flux only. |
+| `det_bright` | Those that pass the brightness test. |
+| `det_peak` | Those whose stacked cutout peaks within `peak_offset_max` pixels of its centre. |
+| `det_pvar` | Those whose variance cutout passes the same test. |
+| `det_clust` | One representative per cluster from the predictive line clustering. |
+| `det_snr` | Those with SNR of at least `trim_snr`. |
+| `det_pos` | Those that pass the position filter. These are the detections reported. |
 
-## Pipeline stages and controls
+## Stages and controls
 
-Parameters are merged in **`cli._apply_stack_params_from_args`** into **`StackParams`**, saved to **`params.json`**, and passed into **`stack.run`** as a dict unless noted otherwise.
+Names are config fields; the command line option is given where it differs
+from the field name with `--` and hyphens.
 
-### Preprocessing (before stacking)
-
-| Effect | Control |
-|--------|---------|
-| Mask bit planes treated as bad for stacking | **`--flagkeys`** (path to `flagkeys` file or comma-separated names) → stored as **`badflags`** |
-| Pixels with variance above median × factor | **`--variance-trim`** → **`variance_trim`** (applied when building **`stack_inputs`**, e.g. **`mask_variance`**) |
-
-### **`det_shift`** — initial catalogue
-
-| Effect | Control |
-|--------|---------|
-| Minimum stacked SNR per pixel/rate before entering top‑k merge | **`--min_snr`** → **`min_snr`** |
-| Number of highest-SNR hypotheses kept per pixel across rates | **`--n-keep`** → **`n_keep`** |
-| Spacing of motion hypotheses on the grid | **`--rate_fwhm_grid_step`** → **`rate_fwhm_grid_step`** |
-| Kernel choice (negative-well vs alternate) | **`--dontUseNegativeWell`** (**inverted**) → **`use_negative_well`** |
-| Convolution footprint | **`--kernel-width`** → **`kernel_width`** |
-| Use Gaussian kernel vs PSF-based kernel | **`--use-gaussian-kernel`** → **`use_gaussian_kernel`** |
-| Stack/array numeric dtype | **`--float-precision`** `16`\|`32`** → **`stack.run(..., dtype=...)`** |
-| Brightness clustering / tiling (implementation) | **`--low-mem`**, **`--low-mem-tile-w`** |
-
-There is **no** separate CLI flag for **`trim_negative_flux`** (non-positive flux discarded).
-
-### **`det_filt`**
+### Preparing the images
 
 | Effect | Control |
 |--------|---------|
-| Multi-scale template match around estimated flux (**10** steps, **0.85–1.15×** nominal flux) | **Hardcoded** in **`stack.run`** (`brightness_filter_fast` kwargs); adjust in code |
-| Stamp peak must lie within **`peak_offset_max`** px of stamp center | **`--peak-offset-max`** → **`peak_offset_max`** |
+| Mask planes excluded from the search | `badflags` (`--flagkeys`, a comma-separated list or a file with one name per line) |
+| Pixels with variance above this factor times the image median are flagged | `variance_trim` |
+| Growth of the saturation mask, in pixels | `sat_dilate_pixels` |
+| Array precision | `float_precision` |
 
-### **`det_gird`**
+Pixels that are not finite, above 8000 or below -10000 are also flagged
+(`pkbmod.stack_inputs`).
+
+### `det_shift`
 
 | Effect | Control |
 |--------|---------|
-| Tolerance along predictive line statistic | **`--clust-dist-lim`** → **`dist_lim`** |
-| Minimum cluster size to retain a representative | **`--clust-min-samp`** → **`min_samp`** |
-| SNR cutoff on clustered representatives | **`--trim-snr`** → **`trim_snr`** |
-| Neighbour search radius (pixels) before line test | **`init_select_proc_distance=60`** — **Hardcoded** in **`stack.run`** |
+| Minimum SNR of a stacked pixel | `min_snr` (`--min_snr`) |
+| Number of rates kept per pixel | `n_keep` |
+| Spacing of the grid of rates, in units of the FWHM | `rate_fwhm_grid_step` (`--rate_fwhm_grid_step`) |
+| Detection kernel with a negative well | `use_negative_well` (off with `--dontUseNegativeWell`) |
+| Kernel width in pixels | `kernel_width` |
+| Gaussian kernel instead of the PSF | `use_gaussian_kernel` |
+| Tiled, low-memory merge | `low_mem`, `low_mem_tile_w` |
 
-### **`det_final`**
+The range of the grid of rates is derived from the rates of the injected
+sources.
 
-When **`stack.run`** skips **`position_filter`**, **`det_final`** indexes match **`det_gird`**. Grid search parameters (**`n_offsets`**, etc.) are only relevant if that block is re-enabled in **`stack.py`**.
+### `det_bright`
 
-## Plant ↔ detection distance thresholds (**all** `det_*` columns)
+The test scales a template over 10 steps from 0.85 to 1.15 times the measured
+flux. These values are fixed in `search.run`.
 
-Spatial and rate matching use **`dist_max`** and **`dist_rate_max`** from **`StackParams`**. **`--dist-max`** (default **`4.0`** pixels) and **`--dist-rate-max`** (default **`60.0`**, same units as plant **`rate_x` / `rate_y`**) merge into **`params.json`** like other SNS options.
+### `det_peak` and `det_pvar`
 
-## Quick reference table
+| Effect | Control |
+|--------|---------|
+| Largest offset of the cutout peak from its centre, in pixels | `peak_offset_max` |
 
-| `det_*`   | CLI / params |
-|-----------|----------------|
-| **`det_shift`** | **`--min-snr`, `--n-keep`, `--rate_fwhm_grid_step`, `--dontUseNegativeWell`, `--kernel-width`, `--use-gaussian-kernel`, `--variance-trim`, `--flagkeys`, `--float-precision`, `--low-mem`, `--low-mem-tile-w`** |
-| **`det_filt`**  | **`--peak-offset-max`** + brightness scale grid in **`stack.run`** |
-| **`det_gird`**  | **`--clust-dist-lim`, `--clust-min-samp`, `--trim-snr`** + hardcoded clustering radius |
-| **`det_final`** | Same catalogue as **`det_gird`** when position filter off |
-| **Any flag = 1** | **`--dist-max`, `--dist-rate-max`** (also in **`params.json`**) |
+### `det_clust`
 
-## Butler vs filesystem
+| Effect | Control |
+|--------|---------|
+| Tolerance of the predictive line test | `dist_lim` (`--clust-dist-lim`) |
+| Minimum number of members of a cluster | `min_samp` (`--clust-min-samp`) |
 
-Filesystem and Butler modes both call **`_apply_stack_params_from_args`** before **`stack.run`**. **`stamps-butler`** uses detection lists and **`params.json`** beside the detection file but does **not** re-run this detection pipeline.
+The radius within which neighbours are considered, 60 pixels, is fixed in
+`search.run`.
+
+### `det_snr`
+
+| Effect | Control |
+|--------|---------|
+| Minimum SNR after clustering | `trim_snr` |
+
+### `det_pos`
+
+The position filter uses a grid of 11 offsets, fixed in `search.run`.
+
+## Matching plants to candidates
+
+| Effect | Control |
+|--------|---------|
+| Largest separation in pixels | `dist_max` |
+| Largest separation in rate, in pixels per day | `dist_rate_max` |
+
+## Defaults
+
+The command line and the task have different defaults for three parameters.
+
+| Parameter | Command line | `PkbmodStackTask` |
+|-----------|--------------|-------------------|
+| `dist_lim` | 4.0 | 5.0 |
+| `rate_fwhm_grid_step` | 0.75 | 0.4 |
+| `low_mem_tile_w` | 512 | 256 |

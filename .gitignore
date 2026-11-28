@@ -3,14 +3,22 @@ __pycache__/
 .ipynb_checkpoints/
 *~
 .venv/
-# Local one-off scripts (not part of the package)
-doit.sh
-make_stamps_CFHT.py
 uv.lock
 build/
 dist/
 *.egg-info/
+*.dist-info/
 .pytest_cache/
+.ruff_cache/
+.coverage
 .cursor/
 *.fits
 *.log
+
+# Written by SCons
+.sconf_temp/
+.sconsign.dblite
+config.log
+bin/
+python/pkbmod/version.py
+tests/.tests/
