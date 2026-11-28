@@ -69,6 +69,7 @@ def mask_variance(
         Search inputs with one list entry per image under each of
         `PER_IMAGE_KEYS`, and the mask plane bit indices under
         ``bitmask``. Modified in place; call this before `pack_inputs`.
+        The PSF entries (``psfs`` and ``fwhms``) may be absent.
     variance_trim : `float`
         Factor above the median variance beyond which a pixel is flagged.
     mask_plane : `str`, optional
@@ -119,7 +120,8 @@ def mask_variance(
                     im_nums[idx],
                 )
             for key in PER_IMAGE_KEYS:
-                stack_inputs[key].pop(idx)
+                if key in stack_inputs:
+                    stack_inputs[key].pop(idx)
         else:
             # NaN compares false, so pixels flagged above are not re-flagged.
             high_variance = variances[idx] > variance_trim * median_variance
@@ -133,7 +135,8 @@ def pack_inputs(stack_inputs: dict[str, Any], data_dtype: type = np.float32) -> 
     ----------
     stack_inputs : `dict`
         Search inputs with one list entry per image under each of
-        `PER_IMAGE_KEYS`. Modified in place.
+        `PER_IMAGE_KEYS`. Modified in place. The PSF entries (``psfs`` and
+        ``fwhms``) may be absent, for callers that do not need them.
     data_dtype : `type`, optional
         Floating point type for the image, variance, PSF and time arrays.
 
@@ -144,7 +147,8 @@ def pack_inputs(stack_inputs: dict[str, Any], data_dtype: type = np.float32) -> 
         ``int32`` and the other per-image entries as ``data_dtype``.
     """
     for key in ("datas", "variances", "psfs", "dmjds", "mjds", "fwhms"):
-        stack_inputs[key] = np.array(stack_inputs[key], dtype=data_dtype)
+        if key in stack_inputs:
+            stack_inputs[key] = np.array(stack_inputs[key], dtype=data_dtype)
     stack_inputs["masks"] = np.array(stack_inputs["masks"], dtype=np.uint32)
     stack_inputs["im_nums"] = np.array(stack_inputs["im_nums"], dtype=np.int32)
     return stack_inputs

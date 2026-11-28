@@ -1,44 +1,13 @@
-# Shift-and-stack search + motion stamps (CNN-ready) for one patch quantum.
-#
-# Science input defaults to injected_diff_directWarp (any ExposureF). Override:
-#   -c pkbmodStack:connections.warps=injected_directWarp
-#   -c pkbmodMotionStamps:connections.warps=injected_directWarp
-#
-# Plants: sso_injection_catalog from the same -i collections (reference visit).
-#
-# Example:
-#   pipetask --log-level INFO run --register-dataset-types \
-#     -b ${BUTLER_DIR} \
-#     -i <NH_collections_with_ExposureF_and_sso_injection_catalog> \
-#     -o u/NH/pkbmod/${day_obs} \
-#     -p ${PKBMOD_DIR}/pipelines/PkbmodSearchAndStamps.yaml \
-#     -d "instrument='HSC' AND day_obs=… AND skymap=… AND tract=… AND patch=… AND band=…"
-#
-# Legacy PG2 smoke: bin/smoke_pkbmod_1125.sh (archived butler; may not match NH plants).
+description: |
+  Shift-and-stack search for moving objects in the single-visit images of a
+  patch, followed by motion-compensated cutouts of each candidate.
 
-description: pkbmod search and motion-compensated stamps
-version: 0.2.0
-parameters: {}
-
+  The images searched default to injected_diff_directWarp. To search another
+  ExposureF dataset type set the warps connection of both tasks, for example
+    -c pkbmodStack:connections.warps=injected_directWarp
+    -c pkbmodMotionStamps:connections.warps=injected_directWarp
 tasks:
   pkbmodStack:
-    class: pkbmod.pipeline.pkbmod_stack.PkbmodStackTask
-    config:
-      float_precision: 32
-      low_mem: false
-      with_plants: true
-      n_keep: 4
-      min_snr: 4.5
-      trim_snr: 5.5
-      rate_fwhm_grid_step: 0.4
-      variance_trim: 1.3
-      sat_dilate_pixels: 2
-      min_samp: 2
-      # connections.warps: injected_diff_directWarp
-
+    class: pkbmod.tasks.PkbmodStackTask
   pkbmodMotionStamps:
-    class: pkbmod.pipeline.pkbmod_motion_stamps.PkbmodMotionStampsTask
-    config:
-      float_precision: 32
-      write_wide: true
-      # connections.warps: injected_diff_directWarp
+    class: pkbmod.tasks.PkbmodMotionStampsTask

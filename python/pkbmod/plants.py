@@ -1,18 +1,36 @@
-"""Load NH ``sso_injection_catalog`` rows into the stack plant table.
+"""Conversion of ``sso_injection_catalog`` tables into search plant tables.
 
 Catalogs are already propagated to the visit epoch (``ra``/``dec`` in deg,
 ``dra``/``ddec`` in arcsec/h). No orbital re-propagation is performed.
+
+The WCS arguments are duck-typed (anything with the ``skyToPixelArray``
+method of `lsst.afw.geom.SkyWcs`), so this module does not import ``lsst``.
 """
 from __future__ import annotations
 
 import logging
-from typing import Any, Sequence
+from collections.abc import Iterable
+from typing import Any
 
 import numpy as np
 from astropy.table import Table, vstack
-from lsst.daf.butler import DatasetRef
+
+__all__ = [
+    "dra_ddec_arcsec_h_to_rate_pix_day",
+    "empty_plants",
+    "merge_injection_catalogs",
+    "sso_catalog_to_plants",
+]
 
 logger = logging.getLogger(__name__)
+
+
+def empty_plants() -> Table:
+    """Return a plant table with the search columns and no rows."""
+    return Table(
+        names=["plant_id", "ra", "dec", "x0", "y0", "rate_x", "rate_y", "mag"],
+        dtype=["i8", "f8", "f8", "f8", "f8", "f8", "f8", "f8"],
+    )
 
 
 def dra_ddec_arcsec_h_to_rate_pix_day(
@@ -69,10 +87,7 @@ def sso_catalog_to_plants(
         Reference Exposure bbox size for the on-image clip.
     """
     if len(catalog) == 0:
-        return Table(
-            names=["plant_id", "ra", "dec", "x0", "y0", "rate_x", "rate_y", "mag"],
-            dtype=["i8", "f8", "f8", "f8", "f8", "f8", "f8", "f8"],
-        )
+        return empty_plants()
 
     required = ("injection_id", "ra", "dec", "dra", "ddec", "mag")
     missing = [c for c in required if c not in catalog.colnames]
@@ -110,92 +125,26 @@ def sso_catalog_to_plants(
     return plants[on_image]
 
 
-def _dedupe_by_injection_id(catalog: Table) -> Table:
-    if len(catalog) == 0 or "injection_id" not in catalog.colnames:
+def merge_injection_catalogs(catalogs: Iterable[Table]) -> Table:
+    """Join the injection catalogs of one visit into a single table.
+
+    Parameters
+    ----------
+    catalogs : `~collections.abc.Iterable` [`astropy.table.Table`]
+        Catalogs of one visit, typically one per detector.
+
+    Returns
+    -------
+    catalog : `astropy.table.Table`
+        All rows, keeping the first of those that share an
+        ``injection_id`` (the same source can be listed by more than one
+        detector).
+    """
+    catalogs = [catalog for catalog in catalogs if len(catalog) > 0]
+    if not catalogs:
+        return Table()
+    catalog = vstack(catalogs, metadata_conflicts="silent")
+    if "injection_id" not in catalog.colnames:
         return catalog
     _, idx = np.unique(np.asarray(catalog["injection_id"]), return_index=True)
     return catalog[np.sort(idx)]
-
-
-def get_injected_source_catalog(
-    day_obs: int,
-    skymap: str,
-    tract: int,
-    patch: int,
-    butler,
-    collections: str | Sequence[str],
-    injection_catalog_collections: str | Sequence[str] | None = None,
-    instrument: str = "HSC",
-    injection_catalog_dataset_type: str = "sso_injection_catalog",
-    warp_refs: Sequence[DatasetRef] | None = None,
-    warp_dataset_type: str = "injected_diff_directWarp",
-):
-    """Load ``sso_injection_catalog`` for the reference visit and map to plants.
-
-    Catalogs are already at the visit epoch. Positions are projected into the
-    reference Exposure pixel frame; ``dra``/``ddec`` (arcsec/h) become
-    ``rate_x``/``rate_y`` (pixels/day).
-
-    ``skymap``/``tract``/``patch`` are unused for the catalog query (visit-level
-    dataset) but retained for call-site compatibility.
-    """
-    del skymap, tract, patch  # visit-level catalogs; kept in signature for callers
-
-    plant_collections = injection_catalog_collections or collections
-
-    if warp_refs is None:
-        where = f"instrument='{instrument}' AND day_obs={day_obs}"
-        warp_refs = sorted(
-            butler.query_datasets(
-                warp_dataset_type,
-                collections=collections,
-                where=where,
-                order_by="visit",
-            ),
-            key=lambda r: int(r.dataId["visit"]),
-        )
-    else:
-        warp_refs = sorted(list(warp_refs), key=lambda r: int(r.dataId["visit"]))
-
-    if len(warp_refs) < 1:
-        raise ValueError(
-            f"No warp/exposure datasets for collections={collections!r} day_obs={day_obs}"
-        )
-
-    ref_visit = int(warp_refs[0].dataId["visit"])
-    where = f"instrument='{instrument}' AND day_obs={day_obs} AND visit={ref_visit}"
-
-    catalog_refs = list(
-        butler.query_datasets(
-            injection_catalog_dataset_type,
-            collections=plant_collections,
-            where=where,
-            find_first=False,
-        )
-    )
-    if not catalog_refs:
-        raise ValueError(
-            f"No datasets of type {injection_catalog_dataset_type!r} for "
-            f"collections={plant_collections!r} where={where!r}"
-        )
-
-    catalog = vstack([butler.get(r) for r in catalog_refs], metadata_conflicts="silent")
-    catalog = _dedupe_by_injection_id(catalog)
-    logger.info(
-        "Loaded %d %s rows for visit=%s (%d detector refs, after dedupe)",
-        len(catalog),
-        injection_catalog_dataset_type,
-        ref_visit,
-        len(catalog_refs),
-    )
-
-    reference = butler.get(warp_refs[0])
-    bbox = reference.getBBox()
-    xy0 = reference.getXY0()
-    return sso_catalog_to_plants(
-        catalog,
-        wcs=reference.getWcs(),
-        xy0=(xy0.getX(), xy0.getY()),
-        bbox_width=bbox.getWidth(),
-        bbox_height=bbox.getHeight(),
-    )
