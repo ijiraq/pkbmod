@@ -25,7 +25,7 @@ CUTOUT_WIDE = 43
 
 
 def parse_sns_detections_txt(path: str | Path) -> dict[str, np.ndarray]:
-    """Parse ``sns_*_detections.txt`` lines written by :func:`stack.run`."""
+    """Parse ``sns_*_detections.txt`` lines written by `pkbmod.search.run`."""
     path = Path(path)
     rows: list[tuple[float, ...]] = []
     with open(path, encoding="utf-8") as han:

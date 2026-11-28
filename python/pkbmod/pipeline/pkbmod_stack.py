@@ -1,4 +1,4 @@
-"""Gen3 :class:`PipelineTask` wrapping :func:`stack.run` for one patch quantum."""
+"""Gen3 :class:`PipelineTask` wrapping `pkbmod.search.run` for one patch quantum."""
 
 from __future__ import annotations
 
@@ -139,9 +139,9 @@ class PkbmodStackTask(PipelineTask):
     _DefaultName = "pkbmodStack"
 
     def runQuantum(self, butlerQC: Any, inputRefs: Any, outputRefs: Any) -> None:
-        from butler_data_model import ButlerDataModel
-        from data_models import StackParams
-        import stack as stack_mod
+        from ..butler_data_model import ButlerDataModel
+        from ..params import StackParams
+        from .. import search as stack_mod
 
         warp_handles = _refs_or_empty(inputRefs, "warps")
         if not warp_handles:

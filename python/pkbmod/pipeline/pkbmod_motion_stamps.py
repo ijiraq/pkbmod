@@ -101,8 +101,8 @@ class PkbmodMotionStampsTask(PipelineTask):
     _DefaultName = "pkbmodMotionStamps"
 
     def runQuantum(self, butlerQC: Any, inputRefs: Any, outputRefs: Any) -> None:
-        from butler_data_model import ButlerDataModel
-        from motion_stamps_butler import (
+        from ..butler_data_model import ButlerDataModel
+        from ..motion_stamps import (
             CUTOUT_NARROW,
             CUTOUT_WIDE,
             compute_motion_stamps,

@@ -8,7 +8,7 @@ import torch
 from astropy.io import fits
 from scipy import ndimage
 
-from sns_data_nh import get_device
+from .sns_data import get_device
 
 logger = logging.getLogger(__name__)
 

@@ -5,41 +5,23 @@ import os
 import sys
 import textwrap
 from pathlib import Path
-from data_models import StackParams
-from data_models import read_flag_list_from_file
-import stack
+from . import search as stack
+from .params import DEFAULT_BAD_FLAGS, StackParams, read_flag_list_from_file
 
 APP_NAME = 'pkbmod'
 EXTENSION_WITH_WCS = 1
-_PKG_DIR = Path(__file__).resolve().parent
-_DEFAULT_FLAGKEYS = _PKG_DIR / "data" / "flagkeys_nh.dat"
+_DEFAULT_FLAGKEYS = ",".join(DEFAULT_BAD_FLAGS)
 
 logger = logging.getLogger(__name__)
 
 
-def resolve_flagkeys_path(flagkeys: str) -> Path:
-    """Resolve --flagkeys relative to cwd, then the package directory."""
-    path = Path(flagkeys)
-    if path.is_file():
-        return path.resolve()
-    pkg_path = _PKG_DIR / path
-    if pkg_path.is_file():
-        return pkg_path
-    return path
-
-
 def load_badflags(flagkeys: str) -> list[str]:
     """Load mask plane names from a file path or comma-separated list."""
-    flagkeys_path = resolve_flagkeys_path(flagkeys)
+    flagkeys_path = Path(flagkeys)
     if flagkeys_path.is_file():
         return read_flag_list_from_file(flagkeys_path)
     if "/" in flagkeys or flagkeys.endswith(".dat"):
-        logger.warning(
-            "Flagkeys file not found: %s (cwd=%s, package=%s)",
-            flagkeys,
-            os.getcwd(),
-            _PKG_DIR,
-        )
+        logger.warning("Flagkeys file not found: %s (cwd=%s)", flagkeys, os.getcwd())
     return [f.strip() for f in flagkeys.split(",") if f.strip()]
 
 
@@ -248,7 +230,7 @@ def main():
 
     # add mode specific args and set the model
     if args.mode == 'filesystem':
-        from data_models import ExtractedDataModel as DataModel
+        from .fits_data_model import ExtractedDataModel as DataModel
         data_model_args = {'day_obs': args.day_obs,
                            'collections': args.collections,
                            'dataset_type': args.dataset_type,

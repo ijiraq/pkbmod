@@ -1,23 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "pkbmod"
 version = "0.1.0"
 description = "Predictive Clustering Kernel-Based Moving Object Detection"
 readme = "README.md"
 requires-python = ">=3.12"
+# The search itself needs only these. The PipelineTasks in pkbmod.tasks also
+# need the LSST Science Pipelines, which are provided by EUPS (ups/pkbmod.table).
 dependencies = [
     "astropy",
-    "mp_ephem",
-    "jupyter",
     "numpy",
     "scipy",
     "torch",
 ]
 
 [tool.setuptools.packages.find]
-where = ["python", "."]
+where = ["python"]
 include = ["pkbmod*"]
-# Root-level modules (stack.py, butler_data_model.py, ...) remain importable via
-# EUPS PYTHONPATH=${PRODUCT_DIR}; pip editable installs should set PYTHONPATH similarly.
 
 [dependency-groups]
 dev = [
@@ -43,3 +45,17 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[tool.ruff]
+exclude = [
+    "site-packages",
+    ".venv",
+]
+line-length = 110
+indent-width = 4
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = []
+fixable = ["ALL"]
+unfixable = []

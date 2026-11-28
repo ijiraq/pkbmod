@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import stack as search
+from pkbmod import search
 from synthetic import BITMASK, make_stack_inputs, make_stack_params
 
 # Known warnings raised inside the search code itself; they are left for the

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from astropy.table import Table
 
-from get_injection_catalog import (
+from pkbmod.plants import (
     dra_ddec_arcsec_h_to_rate_pix_day,
     sso_catalog_to_plants,
 )

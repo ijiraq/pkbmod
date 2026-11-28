@@ -20,13 +20,13 @@ from typing import Any, Mapping, Sequence
 from astropy.io import fits
 from astropy.wcs import WCS as AstropyWCS
 
-from get_injection_catalog import get_injected_source_catalog
+from .plants import get_injected_source_catalog
 
 logger = logging.getLogger(__name__)
 
 
 def _mask_plane_bitmask(mask) -> dict[str, int]:
-    """Map LSST mask plane names to bit indices for :mod:`stack` compatibility."""
+    """Map LSST mask plane names to bit indices for `pkbmod.search`."""
     out: dict[str, int] = {}
     for name, bit in mask.getMaskPlaneDict().items():
         out[name] = int(bit)
@@ -258,12 +258,12 @@ class ButlerDataModel:
 
     @property
     def plants(self) -> Table:
-        """Injection truth table for :mod:`stack` / ``sns_data_nh``.
+        """Injection truth table for `pkbmod.search`.
 
         Columns include ``plant_id``, ``ra``, ``dec``, ``x0``, ``y0`` (reference pixels),
         ``mag``, and ``rate_x``, ``rate_y``. The rate columns are average
         motion in **pixels per day**, consistent with ``dmjds`` (day offsets)
-        and :func:`sns_data_nh.get_shift_rates`.
+        and `pkbmod.sns_data.get_shift_rates`.
         """
         if self._plants is None:
             if self._with_plants:

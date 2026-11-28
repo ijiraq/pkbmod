@@ -6,7 +6,7 @@ Detection rows use pixel positions in the same frame as ``stack_inputs['datas'][
 For LSST Butler warps, ``parent_origin_xy`` is ``(getX0(), getY0())`` of the reference
 exposure; parent pixel = local + origin for :meth:`lsst.afw.geom.SkyWcs.pixelToSky`.
 
-For FITS-based :class:`~data_models.ExtractedDataModel`, ``parent_origin_xy`` is
+For FITS-based `pkbmod.fits_data_model.ExtractedDataModel`, ``parent_origin_xy`` is
 ``(0, 0)`` and :class:`astropy.wcs.WCS` matches ``all_world2pix`` / numpy indices.
 """
 from __future__ import annotations

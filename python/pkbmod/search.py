@@ -9,9 +9,9 @@ from pathlib import Path
 from torch.nn import functional
 import torch
 from time import perf_counter
-import sns_data_nh as data
-import sns_utils as utils
-from detection_frame import detection_xy_to_radec_deg, write_detection_frame_sidecar
+from . import sns_data as data
+from . import sns_utils as utils
+from .detection_frame import detection_xy_to_radec_deg, write_detection_frame_sidecar
 
 logger = logging.getLogger(__name__)
 

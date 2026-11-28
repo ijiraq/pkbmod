@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from stack import detections_array_to_table
+from pkbmod.search import detections_array_to_table
 
 
 def test_detections_array_to_table_ordering():
@@ -25,7 +25,7 @@ def test_detections_array_to_table_ordering():
 
 
 def test_motion_detections_table_roundtrip():
-    from motion_stamps_butler import detections_table_to_arrays
+    from pkbmod.motion_stamps import detections_table_to_arrays
 
     detections = np.array(
         [[5.0, 6.0, 0.0, 1.0, 10.0, 9.0, 1.0]],
